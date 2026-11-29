@@ -1,6 +1,7 @@
 /* Base styles: reset, body and reduced motion copied from M-SAL index.html lines 53-68. */
 *{margin:0;padding:0;box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+/* No bounce past the top or the bottom of the page: it felt like a web page, not an app (2026-11-29) */
+html{-webkit-text-size-adjust:100%;overscroll-behavior:none}
 body{
   background:var(--bg);
   color:var(--ink);
@@ -11,6 +12,7 @@ body{
   touch-action:manipulation;
   -webkit-tap-highlight-color:transparent;
   overflow-x:hidden;
+  overscroll-behavior:none;
 }
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important}
