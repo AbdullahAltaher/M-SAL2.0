@@ -1,5 +1,6 @@
 package com.abdullah.msal2.banksms;
 
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -10,13 +11,25 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /**
- * The bank account digits linked to an account of the app ({@code sms_account_links}, V9, B-11).
+ * The bank account digits linked to an account of the app ({@code sms_account_links}, V9, B-11),
+ * with the latest balance read from the bank's messages and the accepted difference (V11, B-24).
  */
 @Repository
 public class SmsLinks {
 
 	public record Link(String suffix, UUID accountId, String accountName, boolean archived, UUID budgetId,
 			String budgetName) {
+	}
+
+	/**
+	 * The bank's side of an account: its latest balance from a message, and the difference the user
+	 * accepted with "تخطَّ" in a cycle.
+	 *
+	 * @param bank          null when there is nothing to compare (none yet, or cleared once matched)
+	 * @param cycleId       the cycle open when it came; in another cycle it means nothing
+	 * @param offsetCycleId the cycle {@code offset} was accepted in; in another cycle there is none
+	 */
+	public record Balance(BigDecimal bank, Instant at, UUID cycleId, BigDecimal offset, UUID offsetCycleId) {
 	}
 
 	private final JdbcTemplate jdbc;
@@ -42,12 +55,52 @@ public class SmsLinks {
 		return of(userId).stream().filter(l -> l.suffix().equals(suffix)).findFirst();
 	}
 
-	/** Links the digits to the account, or moves them to it. */
+	/** Links the digits to the account, or moves them to it, with nothing to compare yet (B-24). */
 	public void save(UUID userId, String suffix, UUID accountId, Instant now) {
 		jdbc.update("""
 				insert into msal.sms_account_links (user_id, account_id, suffix, created_at) values (?, ?, ?, ?)
-				on conflict (user_id, suffix) do update set account_id = excluded.account_id
+				on conflict (user_id, suffix) do update set account_id = excluded.account_id, bank_balance = null,
+				    bank_balance_at = null, bank_balance_cycle_id = null, balance_offset = 0, offset_cycle_id = null
 				""", userId, accountId, suffix, Timestamp.from(now));
+	}
+
+	/**
+	 * The account's balance and its accepted difference. Empty when the account has no link, or
+	 * more than one: two bank accounts in one account of the app have no one balance to compare.
+	 */
+	public Optional<Balance> balanceOf(UUID userId, UUID accountId) {
+		List<Balance> balances = jdbc.query("""
+				select bank_balance, bank_balance_at, bank_balance_cycle_id, balance_offset, offset_cycle_id
+				from msal.sms_account_links
+				where user_id = ? and account_id = ?
+				""", (rs, i) -> {
+			Timestamp at = rs.getTimestamp(2);
+			return new Balance(rs.getBigDecimal(1), at == null ? null : at.toInstant(), rs.getObject(3, UUID.class),
+					rs.getBigDecimal(4), rs.getObject(5, UUID.class));
+		}, userId, accountId);
+		return balances.size() == 1 ? Optional.of(balances.getFirst()) : Optional.empty();
+	}
+
+	/** The balance after the latest debit of these digits, in the cycle open then (or null). */
+	public void saveBalance(UUID userId, String suffix, BigDecimal balance, Instant at, UUID cycleId) {
+		jdbc.update("""
+				update msal.sms_account_links set bank_balance = ?, bank_balance_at = ?, bank_balance_cycle_id = ?
+				where user_id = ? and suffix = ?
+				""", balance, Timestamp.from(at), cycleId, userId, suffix);
+	}
+
+	/** The app matches the bank: the balance is not kept any longer (B-07, B-24). */
+	public void clearBalance(UUID userId, UUID accountId) {
+		jdbc.update("""
+				update msal.sms_account_links set bank_balance = null, bank_balance_at = null, bank_balance_cycle_id = null
+				where user_id = ? and account_id = ? and bank_balance is not null
+				""", userId, accountId);
+	}
+
+	/** "تخطَّ": the accepted difference of the account in this cycle, on all its links. */
+	public void saveOffset(UUID userId, UUID accountId, BigDecimal offset, UUID cycleId) {
+		jdbc.update("update msal.sms_account_links set balance_offset = ?, offset_cycle_id = ? where user_id = ? and account_id = ?",
+				offset, cycleId, userId, accountId);
 	}
 
 	public int delete(UUID userId, String suffix) {

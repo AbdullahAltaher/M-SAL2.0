@@ -7,6 +7,8 @@
       <span class="pd-go" dir="rtl">راجع<app-icon name="chevL" [size]="16" [sw]="2.2" /></span>
     </a>
   }
+  <!-- The bank holds less (or more) than the app (BANK-SMS.md B-24) -->
+  <app-bank-diff-bar />
   <section class="g-hero" [class]="photoClass(photo())" [attr.aria-label]="'الحساب ' + h.account.name" (touchstart)="touchStart($event)" (touchend)="touchEnd($event)">
     @if (photo(); as p) {
       <img class="hp-img" [src]="p.url" alt="">

@@ -11,6 +11,7 @@ import { CardPhotoSheet } from '../../shared/components/card-photo-sheet';
 import { CountTo } from '../../shared/components/count-to';
 import { MoneyView } from '../../shared/components/money';
 import { Sheets } from '../../shared/sheet/sheets';
+import { BankDiffBar } from './bank-diff-bar';
 import { DayStrip } from './day-strip';
 import { EntryRow } from './entry-row';
 import { EntrySheets } from './entry-sheets';
@@ -27,7 +28,7 @@ import { pendingLabel } from './pending-label';
  */
 @Component({
   selector: 'app-home-view',
-  imports: [Icon, MoneyView, EntryRow, RouterLink, CountTo, DayStrip, PaceRings],
+  imports: [Icon, MoneyView, EntryRow, RouterLink, CountTo, DayStrip, PaceRings, BankDiffBar],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './home-view.html',
 })

@@ -160,6 +160,28 @@ export interface Home {
   pendingCount: number;
   /** The user's messages waiting for review in all budgets: the number on the app icon (B-22) */
   pendingTotal: number;
+  /** The bank's balance against the app, when they differ (BANK-SMS.md B-24) */
+  bankBalance?: BankBalance | null;
+}
+
+/**
+ * The bank against the app (B-24). {@code diff} = app − bank: positive when the bank holds less
+ * (expenses are missing), negative when it holds more (income is missing).
+ */
+export interface BankBalance {
+  bank: Money;
+  app: Money;
+  diff: Money;
+  /** The open cycle's first day: the earliest day "سجّل الفرق" accepts */
+  cycleStart: string;
+}
+
+/** One operation of "سجّل الفرق" (B-24) */
+export interface SettleLine {
+  amount: string;
+  categoryId: string;
+  name: string;
+  entryDate: string;
 }
 
 /** R-ENT-14, R-ENT-15 */

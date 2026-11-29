@@ -6,8 +6,11 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+
+import com.abdullah.msal2.expenses.EntryDtos.EntryResponse;
 
 /**
  * SRV-011 requests and responses (BANK-SMS.md 4.3 and 4.5, API.md SRV-011).
@@ -58,6 +61,43 @@ public final class BankSmsDtos {
 	 *                  after midnight (B-21); null keeps the day it arrived
 	 */
 	public record ApproveRequest(UUID categoryId, @Size(max = 200) String name, Boolean remember, String entryDate) {
+	}
+
+	// ── The bank's balance (B-24) ───────────────────────────────
+
+	/**
+	 * The app against the bank for an account.
+	 *
+	 * @param app  what the app holds as the bank would: what is left in the open cycle, less the
+	 *             messages waiting for review and the accepted difference
+	 * @param diff app − bank: positive when the bank holds less (expenses are missing), negative
+	 *             when it holds more (income is missing)
+	 * @param cycleStart the open cycle's first day: the earliest day "سجّل الفرق" accepts
+	 */
+	public record BankBalanceResponse(BigDecimal bank, BigDecimal app, BigDecimal diff, LocalDate cycleStart) {
+
+		static BankBalanceResponse of(BalanceCheck.Result r) {
+			return new BankBalanceResponse(r.bank(), r.app(), r.diff(), r.cycleStart());
+		}
+	}
+
+	/** One operation of the difference ("سجّل الفرق"): an expense, or income when the bank holds more. */
+	public record SettleLine(String amount, UUID categoryId, @Size(max = 200) String name, String entryDate) {
+	}
+
+	/**
+	 * @param diff  the difference the user saw; refused if it changed since (SRV-011-E005)
+	 * @param lines the operations, whose amounts add up to the difference
+	 */
+	public record SettleRequest(String diff, @NotNull @Size(min = 1, max = 20) List<@Valid SettleLine> lines) {
+	}
+
+	/** "تخطَّ": accepts the difference the user saw. */
+	public record SkipRequest(String diff) {
+	}
+
+	/** @param balance the difference left, or null when the app matches the bank */
+	public record SettleResponse(List<EntryResponse> entries, BankBalanceResponse balance) {
 	}
 
 	// ── Settings ────────────────────────────────────────────────

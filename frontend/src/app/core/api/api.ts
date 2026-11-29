@@ -6,9 +6,9 @@ import { environment } from '../../../environments/environment';
 import type { Me } from '../session/session-store';
 import { toApiError } from './api-error';
 import {
-  Account, AdminUser, AuditPage, Budget, BudgetGroup, BudgetItem, BudgetListItem, Category, Cycle, CycleInput, Day, Entry,
+  Account, AdminUser, AuditPage, BankBalance, Budget, BudgetGroup, BudgetItem, BudgetListItem, Category, Cycle, CycleInput, Day, Entry,
   EntryInput, Home, ImportMode, ImportPreview, ImportRecord, Invitation, MerchantKeyword, PendingEntry, QuickPicks, Receipt,
-  ServiceInfo, SmsSettings, Stats,
+  ServiceInfo, SettleLine, SmsSettings, Stats,
 } from './models';
 
 /**
@@ -138,6 +138,12 @@ export class Api {
   /** A bank message the shortcut missed, pasted in the app (B-23): same answer as the shortcut's */
   pasteSms(text: string) { return this.post<{ status: 'PENDING' | 'DUPLICATE' | 'IGNORED'; message: string }>('/sms/paste', { text }); }
   ignorePending(id: string) { return this.delete(`/pending-entries/${id}`); }
+  /** "سجّل الفرق" (B-24): the difference as one or more entries, refused if it changed since it was shown */
+  settleBankBalance(accountId: string, diff: string, lines: SettleLine[]) {
+    return this.post<{ entries: Entry[]; balance: BankBalance | null }>(`/accounts/${accountId}/bank-balance/settle`, { diff, lines });
+  }
+  /** "تخطَّ" (B-24): accepts the difference for the open cycle */
+  skipBankBalance(accountId: string, diff: string) { return this.post<void>(`/accounts/${accountId}/bank-balance/skip`, { diff }); }
   smsSettings() { return this.get<SmsSettings>('/sms/settings'); }
   linkSms(suffix: string, accountId: string) { return this.put<void>(`/sms/links/${encodeURIComponent(suffix)}`, { accountId }); }
   unlinkSms(suffix: string) { return this.delete(`/sms/links/${encodeURIComponent(suffix)}`); }

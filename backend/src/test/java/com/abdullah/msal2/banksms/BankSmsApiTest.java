@@ -478,6 +478,172 @@ class BankSmsApiTest extends IntegrationTest {
 		call(user, delete("/api/v1/pending-entries/" + id)).andExpect(status().isNotFound());
 	}
 
+	// ── The bank's balance (B-24) ───────────────────────────────
+	// The cycle holds 3000.00, so before any message the bank and the app both hold 3000.00
+
+	private JsonNode bankBalance(TestUser user) throws Exception {
+		return getJson(user, "/api/v1/accounts/" + accountOf(user) + "/home").path("bankBalance");
+	}
+
+	private String keptBalance(TestUser user) {
+		return jdbc.queryForObject("select bank_balance::text from msal.sms_account_links where user_id = ?",
+				String.class, user.id());
+	}
+
+	private static Map<String, Object> line(String amount, String categoryId, String name, String date) {
+		return Map.of("amount", amount, "categoryId", categoryId, "name", name, "entryDate", date);
+	}
+
+	private ResultActions settle(TestUser user, String diff, List<Map<String, Object>> lines) throws Exception {
+		return send(user, post("/api/v1/accounts/" + accountOf(user) + "/bank-balance/settle"),
+				Map.of("diff", diff, "lines", lines));
+	}
+
+	private ResultActions skip(TestUser user, String diff) throws Exception {
+		return send(user, post("/api/v1/accounts/" + accountOf(user) + "/bank-balance/skip"), Map.of("diff", diff));
+	}
+
+	@Test
+	void aDebitWithNoMessageIsADifferenceUntilItIsRecorded() throws Exception {
+		TestUser user = signUp("sara");
+		addCycle(user);
+		String token = ready(user);
+
+		// 3.00 of fees left with no message, then 12.00 with one: the bank holds 2985.00, the app 2988.00
+		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2985.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة\nالبنك أقل من التطبيق بـ 3.00 د.إ"));
+		JsonNode balance = bankBalance(user);
+		assertThat(balance.get("bank").asString()).isEqualTo("2985.00");
+		assertThat(balance.get("app").asString()).isEqualTo("2988.00");
+		assertThat(balance.get("diff").asString()).isEqualTo("3.00");
+
+		// Approving the message changes nothing: it was already counted
+		approve(user, pending(user).get(0).get("id").asString(), categoryOf(user, "cat_food"), "غداء", false)
+				.andExpect(status().isCreated());
+		assertThat(bankBalance(user).get("diff").asString()).isEqualTo("3.00");
+
+		String fees = categoryOf(user, "cat_food");
+		settle(user, "3.00", List.of(line("1.00", fees, "رسوم", "2026-11-11"))).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("SRV-011-E006"));
+		settle(user, "2.00", List.of(line("2.00", fees, "رسوم", "2026-11-11"))).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SRV-011-E005"));
+		settle(user, "3.00", List.of(line("3.00", fees, "رسوم", "2026-10-31"))).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("SRV-011-E007"));
+		settle(user, "3.00", List.of(line("3.00", fees, "رسوم", "2026-11-12"))).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("SRV-011-E007"));
+		settle(user, "3.00", List.of(line("1.00", fees, "رسوم", "2026-11-11"), line("2.00", fees, " ", "2026-11-11")))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SRV-001-E003"));
+		// nothing of a refused one is kept
+		assertThat(getJson(user, "/api/v1/accounts/" + accountOf(user) + "/home").get("recent")).hasSize(1);
+
+		// One difference, several operations: each its own entry
+		JsonNode settled = json(settle(user, "3.00", List.of(line("1.00", fees, "رسوم خارج الدولة", "2026-11-11"),
+				line("2.00", categoryOf(user, "cat_coffee"), "صدقة من الصراف", "2026-11-10")))
+				.andExpect(status().isCreated()));
+		assertThat(settled.get("entries")).hasSize(2);
+		assertThat(settled.get("entries").get(0).get("type").asString()).isEqualTo("EXPENSE");
+		assertThat(settled.get("entries").get(1).get("amount").asString()).isEqualTo("2.00");
+		assertThat(settled.get("entries").get(1).get("entryDate").asString()).isEqualTo("2026-11-10");
+		assertThat(absent(settled.path("balance"))).isTrue();
+
+		// The app matches the bank: nothing above the account card, and the balance is not kept (B-07)
+		assertThat(absent(bankBalance(user))).isTrue();
+		assertThat(keptBalance(user)).isNull();
+		settle(user, "3.00", List.of(line("3.00", fees, "رسوم", "2026-11-11"))).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SRV-011-E005"));
+	}
+
+	@Test
+	void aMatchingMessageAddsNoLineAndItsBalanceGoesOnceReviewed() throws Exception {
+		TestUser user = signUp("sara");
+		addCycle(user);
+		String token = ready(user);
+
+		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2988.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة"));
+		assertThat(absent(bankBalance(user))).isTrue();
+		// kept while the message waits, for "تجاهل"
+		assertThat(keptBalance(user)).isEqualTo("2988.00");
+
+		approve(user, pending(user).get(0).get("id").asString(), categoryOf(user, "cat_food"), "غداء", false)
+				.andExpect(status().isCreated());
+		assertThat(keptBalance(user)).isNull();
+		assertThat(absent(bankBalance(user))).isTrue();
+	}
+
+	@Test
+	void anIgnoredDebitIsADifference() throws Exception {
+		TestUser user = signUp("sara");
+		addCycle(user);
+		String token = ready(user);
+		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2988.00"));
+
+		call(user, delete("/api/v1/pending-entries/" + pending(user).get(0).get("id").asString()))
+				.andExpect(status().isNoContent());
+		assertThat(bankBalance(user).get("diff").asString()).isEqualTo("12.00");
+	}
+
+	@Test
+	void whenTheBankHoldsMoreTheDifferenceIsRecordedAsIncome() throws Exception {
+		TestUser user = signUp("sara");
+		addCycle(user);
+		String token = ready(user);
+
+		// a refund of 2.00 with no message
+		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2990.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة\nالبنك أكثر من التطبيق بـ 2.00 د.إ"));
+		assertThat(bankBalance(user).get("diff").asString()).isEqualTo("-2.00");
+
+		JsonNode settled = json(settle(user, "-2.00", List.of(line("2.00", categoryOf(user, "cat_food"), "استرجاع",
+				"2026-11-11"))).andExpect(status().isCreated()));
+		assertThat(settled.get("entries").get(0).get("type").asString()).isEqualTo("INCOME");
+		assertThat(absent(bankBalance(user))).isTrue();
+	}
+
+	@Test
+	void skippingAcceptsTheDifferenceForTheCycle() throws Exception {
+		TestUser user = signUp("sara");
+		addCycle(user);
+		String token = ready(user);
+		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2985.00"));
+
+		skip(user, "2.00").andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("SRV-011-E005"));
+		skip(user, "3.00").andExpect(status().isNoContent());
+		assertThat(absent(bankBalance(user))).isTrue();
+
+		// The bank still holds 3.00 less: the next message does not bring the difference back
+		ingest(token, FakeSms.debitLeaving("5.00", "SAND KIOSK", "2980.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 5.00 د.إ · اختر الفئة"));
+		assertThat(absent(bankBalance(user))).isTrue();
+		// but a new one does
+		ingest(token, FakeSms.debitLeaving("1.00", "PALM GROCERY", "2978.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 1.00 د.إ · اختر الفئة\nالبنك أقل من التطبيق بـ 1.00 د.إ"));
+	}
+
+	@Test
+	void withoutAnOpenCycleNothingIsCompared() throws Exception {
+		TestUser user = signUp("sara");
+		String token = ready(user);
+		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "1.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة"));
+		assertThat(absent(bankBalance(user))).isTrue();
+	}
+
+	@Test
+	void noUserSettlesOrSkipsAnotherUsersDifference() throws Exception {
+		TestUser alice = signUp("alice");
+		addCycle(alice);
+		ingest(ready(alice), FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2985.00"));
+		TestUser bob = signUp("bob");
+		String aliceAccount = accountOf(alice);
+
+		send(bob, post("/api/v1/accounts/" + aliceAccount + "/bank-balance/skip"), Map.of("diff", "3.00"))
+				.andExpect(status().isNotFound());
+		send(bob, post("/api/v1/accounts/" + aliceAccount + "/bank-balance/settle"), Map.of("diff", "3.00", "lines",
+				List.of(line("3.00", categoryOf(bob, "cat_food"), "x", "2026-11-11")))).andExpect(status().isNotFound());
+		assertThat(bankBalance(alice).get("diff").asString()).isEqualTo("3.00");
+	}
+
 	@Test
 	void rememberingAMerchantAddsItsWholeNameAndSuggestsItOnTheOtherCards() throws Exception {
 		TestUser user = signUp("sara");

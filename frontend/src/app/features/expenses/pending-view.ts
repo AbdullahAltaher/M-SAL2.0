@@ -11,6 +11,7 @@ import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
 import { Toasts } from '../../shared/toast/toast';
 import { Gratitude } from '../gratitude/gratitude';
+import { BankDiffBar } from './bank-diff-bar';
 import { flyCoin } from './coin-flight';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
@@ -289,9 +290,11 @@ export class PendingCard {
  */
 @Component({
   selector: 'app-pending-view',
-  imports: [PendingCard, RouterLink],
+  imports: [PendingCard, RouterLink, BankDiffBar],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <!-- the bank against the app (B-24), here too while the requests are reviewed -->
+    <app-bank-diff-bar />
     @if (list(); as l) {
       @if (l.length) {
         <p class="pc-intro" dir="rtl">اعتمد العملية لتُضاف لمصاريفك، أو تجاهلها إذا ما تبي تسجّلها.
@@ -387,6 +390,7 @@ export class PendingView {
       this.gratitude.added(one ? 'أُضيف' : 'انتهت المراجعة', one?.amount ?? null);
       this.approved = [];
     }
+    // Back home with the last card gone, where the difference from the bank shows if there is one (B-24)
     if (!rest.length) setTimeout(() => void this.router.navigateByUrl('/expenses/home'), entry ? 900 : 300);
   }
 }

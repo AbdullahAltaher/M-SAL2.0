@@ -2,6 +2,7 @@ package com.abdullah.msal2.banksms;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -38,10 +39,12 @@ public class PendingEntryService {
 	private final CategoryService categories;
 	private final EntryService entries;
 	private final AuditService audit;
+	private final BankBalances balances;
 	private final Clock clock;
 
 	public PendingEntryService(PendingEntries pending, MerchantKeywords keywords, CategorySuggester suggester,
-			BudgetService budgets, CategoryService categories, EntryService entries, AuditService audit, Clock clock) {
+			BudgetService budgets, CategoryService categories, EntryService entries, AuditService audit,
+			BankBalances balances, Clock clock) {
 		this.pending = pending;
 		this.keywords = keywords;
 		this.suggester = suggester;
@@ -49,6 +52,7 @@ public class PendingEntryService {
 		this.categories = categories;
 		this.entries = entries;
 		this.audit = audit;
+		this.balances = balances;
 		this.clock = clock;
 	}
 
@@ -75,10 +79,11 @@ public class PendingEntryService {
 
 	/**
 	 * Adds the entry exactly as {@code POST /entries} does (the same checks, cycle and messages),
-	 * then deletes the pending entry. The category is required (SRV-011-E004).
+	 * then deletes the pending entry. The category is required (SRV-011-E004). The bank's balance is
+	 * cleared if the app now matches it (B-24).
 	 */
 	@Transactional
-	public EntryResponse approve(UUID userId, UUID id, ApproveRequest request) {
+	public EntryResponse approve(UUID userId, UUID id, ApproveRequest request, LocalDate today) {
 		PendingEntries.Row p = owned(userId, id);
 		if (request.categoryId() == null) {
 			throw new ApiException(ErrorCode.SRV_011_E004);
@@ -100,15 +105,20 @@ public class PendingEntryService {
 		}
 		pending.delete(p.id());
 		audit.record(userId, AuditAction.PURGE, "pending_entry", p.id(), p.withoutText(), Map.of("entryId", entry.id()));
+		balances.refresh(userId, p.accountId(), today);
 		return entry;
 	}
 
-	/** "تجاهل": an operation the user does not want to record (B-05). */
+	/**
+	 * "تجاهل": an operation the user does not want to record (B-05). It left the bank all the same,
+	 * so it shows as a difference until it is added by hand or skipped (B-24).
+	 */
 	@Transactional
-	public void ignore(UUID userId, UUID id) {
+	public void ignore(UUID userId, UUID id, LocalDate today) {
 		PendingEntries.Row p = owned(userId, id);
 		pending.delete(p.id());
 		audit.record(userId, AuditAction.PURGE, "pending_entry", p.id(), p.withoutText(), null);
+		balances.refresh(userId, p.accountId(), today);
 	}
 
 	private PendingEntries.Row owned(UUID userId, UUID id) {

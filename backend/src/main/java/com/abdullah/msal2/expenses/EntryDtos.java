@@ -9,6 +9,7 @@ import java.util.UUID;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import com.abdullah.msal2.banksms.BankSmsDtos.BankBalanceResponse;
 import com.abdullah.msal2.cycles.CycleSummary;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -73,7 +74,7 @@ public final class EntryDtos {
 	 */
 	public record HomeResponse(LocalDate today, AccountRef account, List<AccountRef> activeAccounts,
 			List<String> cycleKeys, Selected selected, List<EntryResponse> recent, int pendingCount,
-			int pendingTotal) {
+			int pendingTotal, BankBalanceResponse bankBalance) {
 	}
 
 	public record DayResponse(LocalDate date, BigDecimal spent, BigDecimal extra, List<EntryResponse> entries) {

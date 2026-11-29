@@ -16,9 +16,19 @@ public final class FakeSms {
 	 * city (or a phone number) and the country.
 	 */
 	public static String debit(String amount, String suffix, String merchant, String city) {
+		return debit(amount, suffix, merchant, city, "4321.00");
+	}
+
+	/** A debit with the balance after it (B-24). */
+	public static String debit(String amount, String suffix, String merchant, String city, String balance) {
 		String field = merchant.length() >= 22 ? merchant.substring(0, 22) : String.format("%-22s", merchant);
 		return "Transaction of AED " + amount + " debited from your a/c *" + suffix + " at " + field + " " + city
-				+ " AE. Avl Bal is AED 4321.00";
+				+ " AE. Avl Bal is AED " + balance;
+	}
+
+	/** A debit of the linked account with the balance after it (B-24). */
+	public static String debitLeaving(String amount, String merchant, String balance) {
+		return debit(amount, SUFFIX, merchant, "Du bai", balance);
 	}
 
 	public static String debit(String amount, String merchant) {

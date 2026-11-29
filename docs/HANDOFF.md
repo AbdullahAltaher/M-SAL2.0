@@ -2,7 +2,7 @@
 
 > **اقرأه أولاً، وحدّثه في نهاية كل جلسة.** مختصر عمداً: الحالة، وأين الكود، والفخاخ.
 > **لتوفير التوكنز:** اقرأ فقط ما تحتاجه المهمة. `HANDOFF-HISTORY.md` (~70KB) ابحث فيه بـ `grep` ولا تقرأه كاملاً، و`API.md` و`BANK-SMS.md` و`DESIGN.md` اقرأ منها القسم المطلوب فقط (`grep -n "^#"` أولاً). خريطة الكود في القسم 4 تغني عن الاستكشاف.
-> آخر تحديث: 2026-11-27.
+> آخر تحديث: 2026-11-29 (B-24).
 
 ## 1. المالك وطريقة العمل
 
@@ -20,6 +20,7 @@
 - **التقرير الأكاديمي** (`docs/report/`، إنجليزي وعربي، `.md` و`.docx` و`.pdf`) مكتوب حتى المرحلة 11. **خاص بالمالك: محلي فقط (`.gitignore`)، لا يُرفع.** لا يُقرأ في العمل العادي. التحويل لـ Word: `node docs/report/tools/to-docx.mjs jobs`، ثم `preview_start` باسم `report-tools` (يرسم المخططات والمعادلات، انتظر `DONE`)، ثم `node docs/report/tools/to-docx.mjs` و`to-pdf.mjs` (PDF عبر Edge headless). المعاينة: `preview.html?f=...docx` و`pdfview.html?f=...pdf&from=1&n=4` على المنفذ 4310. لا نص عربي داخل معادلة `$$` (MathJax يقطّع الحروف): رموز لاتينية ثم شرحها بالعربي.
 - **بيد المالك الآن:** إضافة كلمات التصنيف من الإعدادات ← رسائل البنك (`CHARITY`، و`CAFE`...). بدون كلمات كل الطلبات "اختر الفئة".
 - **B-22 الرقم على الأيقونة** (2026-11-14): كل طلب جديد يرسل Web Push باسم التطبيق وفيه عدد الطلبات (`PendingPush`)، والتطبيق يعيد الرقم = `pendingTotal`. **بيد المالك:** يطفئ التنبيهات ويبقي الشارات في إعدادات الآيفون، ويقرر حذف Show Notification من الاختصار (B-08). **يعمل على الآيفون (2026-11-14).** بعده **D-41 قسم "الإشعارات"** في الإعدادات (مفتاح الجهاز `DevicePush`، و`bankSmsPush` في `V10`، والتذكير لم يعد يلغي تسجيل الجهاز): جُرّب في المتصفح، **ولم يُجرَّب على الآيفون**. وقلنا له يطفئ **Notify When Run** لإخفاء "Running your automation".
+- **B-24 مطابقة رصيد البنك** (2026-11-29، الإصدار **1.6.0**، **لم يُرفع ولم يُجرَّب على الآيفون**): الرسالة تُقرأ برصيدها، والفرق = (المتبقي في الدورة المفتوحة − الطلبات المعلّقة − فرق "تخطَّ") − رصيد آخر رسالة. سطر في الإشعار، وشريط `app-bank-diff-bar` في الرئيسية والمراجعة، و"سجّل الفرق" عملية عملية. `V11`، و`BalanceCheck` و`BankBalances` و`BalanceSettleService`، والتفاصيل في [BANK-SMS.md](BANK-SMS.md) B-24 و4.10. جُرّب بالـ mock في المتصفح (فاتح وداكن و320px، والدخل، وتغيّر الفرق والنافذة مفتوحة). **فحص الاحتمالات** (`BankBalanceScenariosTest`) كشف 8 زلات وأُصلحت (الرصيد مربوط بدورته، واللصق فقط إذا يتبع المحفوظ، والرسالة بدون رصيد).
 - **التالي: المرحلة 12 (دعوة الأهل والأصدقاء).** قرار معلّق: (1) **زر "مشاركة الدعوة"** في S-30 (`navigator.share` ونسخ) برسالة جاهزة: الرابط، والتثبيت، و"ادخل بإيميلك واكتب الرمز" **(الاقتراح، بدون أسرار جديدة)**، أو (2) إيميل دعوة عبر `POST /auth/v1/invite` بقالب عربي (يحتاج توكن Supabase). الآن الدعوة تُنشئ مستخدم Supabase بدون إيميل (`SupabaseAuthAdmin.createUser`). بعد القرار: شخص واحد أولاً. **وقرار ثانٍ معلّق: رابط أقصر قبل دعوة الأهل** (`github.io/M-SAL2.0` "شكله سيء"): `m-sal.app` (حوالي 14–20$ بالسنة، يشتريه المالك، ويبقى على GitHub Pages بنطاق خاص) أو `m-sal.pages.dev` (مجاني، نقل الواجهة لـ Cloudflare Pages). الاثنان بدَوا متاحين (2026-11-08)، و`msal.pages.dev` محجوز. أي تغيير: إعادة التثبيت والدخول والصور، وتحديث CORS وSupabase Site URL، ولـ `og:image` لمعاينة واتساب.
 - **لم يُجرَّب على الآيفون:** صورة البطاقة من الألبوم، وشاشة القفل مع Face ID، ومصاريف الفئة في الإحصاءات (D-39)، وصفحة المراجعة بالكامل (الاعتماد وB-21).
 - **D-40 ثلاث حالات للحلقة** (2026-11-21): أخضر إذا الصرف ≤ الوقت، وأصفر "صرفك أسرع بشوي" لفرق 1–5 نقاط، وبرتقالي فوق 5 (`pace()` يرجع `level`). **لم يُجرَّب على الآيفون.**
@@ -45,11 +46,11 @@
 ## 4. خريطة الكود
 
 - **السيرفر** `backend/src/main/java/com/abdullah/msal2/`، وحدة لكل خدمة (Controller ← Service ← Repository):
-  `me` (SRV-000) · `expenses` (SRV-001، و`EntryService.home` فيها `pendingCount`) · `budget` (002) · `cycles` (003، الحسابات في `Cycles` و`CycleSummary`) · `accounts` (004) · `categories` (005) · `stats` (006) · `importer` (007) · `receipt` (008) · `users` (009) · `push` (التذكير اليومي، و`UserPush` يرسل لكل أجهزة المستخدم) · `banksms` (011، و`PendingPush` للرقم على الأيقونة).
+  `me` (SRV-000) · `expenses` (SRV-001، و`EntryService.home` فيها `pendingCount`) · `budget` (002) · `cycles` (003، الحسابات في `Cycles` و`CycleSummary`) · `accounts` (004) · `categories` (005) · `stats` (006) · `importer` (007) · `receipt` (008) · `users` (009) · `push` (التذكير اليومي، و`UserPush` يرسل لكل أجهزة المستخدم) · `banksms` (011، و`PendingPush` للرقم على الأيقونة، و`BalanceCheck` فرق البنك B-24).
   `system/`: `security/SecurityConfig` (JWT)، و`access/ServiceAccessInterceptor` (الصلاحية والحدود)، و`error/ErrorCode` (كل الأكواد)، و`audit/AuditService`، و`time/Today` (اليوم بتوقيت المستخدم)، و`web/Inputs` (تحليل المبالغ والتواريخ)، و`web/RequestSizeFilter`.
-  الجداول: `src/main/resources/db/migration/V1`–`V10`. **التالي `V11`.**
+  الجداول: `src/main/resources/db/migration/V1`–`V11`. **التالي `V12`.**
 - **الاختبارات** `backend/src/test/...`: `IntegrationTest` (الأساس: Testcontainers، والساعة ثابتة 2026-11-11 08:00Z، و`signUp`، و`budgetOf`، و`accountOf`، و`categoryOf`)، و`system/IsolationTest`، و`banksms/FakeSms` (رسائل وهمية).
-- **الواجهة** `frontend/src/app/`: `app.routes.ts` · `core/api/api.ts` و`models.ts` (كل المسارات والأشكال) · `core/session/session-store.ts` · `features/expenses/` (`home-view`، و`entries-view`، و`entry-sheet` + `entry-sheets.ts` تفتح كل النوافذ، و`expenses-store.ts`، و`pending-view.ts`، و`pace-rings.ts` حلقتا D-40 ونص الأيام الباقية) · `core/pwa/app-status.ts` (عدم الاتصال وشريط التحديث) و`app-badge.ts` (الرقم على الأيقونة، B-22) و`device-push.ts` (مفتاح الجهاز، D-41) · `features/gratitude/` (D-42) · `features/budget/` · `features/stats/` · `features/settings/` (`settings-sheet.ts`، و`bank-sms-sheet.ts`، و`shortcut-setup.ts`) · `shared/components/icon.ts` (الأيقونات) · `shared/sheet/` (النوافذ، و`Dialogs` تستبدل النافذة الحالية).
+- **الواجهة** `frontend/src/app/`: `app.routes.ts` · `core/api/api.ts` و`models.ts` (كل المسارات والأشكال) · `core/session/session-store.ts` · `features/expenses/` (`home-view`، و`entries-view`، و`entry-sheet` + `entry-sheets.ts` تفتح كل النوافذ، و`expenses-store.ts`، و`pending-view.ts`، و`pace-rings.ts` حلقتا D-40 ونص الأيام الباقية، و`bank-diff-bar.ts` و`bank-diff-sheet.ts` فرق البنك B-24) · `core/pwa/app-status.ts` (عدم الاتصال وشريط التحديث) و`app-badge.ts` (الرقم على الأيقونة، B-22) و`device-push.ts` (مفتاح الجهاز، D-41) · `features/gratitude/` (D-42) · `features/budget/` · `features/stats/` · `features/settings/` (`settings-sheet.ts`، و`bank-sms-sheet.ts`، و`shortcut-setup.ts`) · `shared/components/icon.ts` (الأيقونات) · `shared/sheet/` (النوافذ، و`Dialogs` تستبدل النافذة الحالية).
   الإصدارات: `frontend/src/changelog.json` (الأحدث أولاً)، ويُعرض في `settings-sheet.ts`.
   الأنماط: `styles/tokens.scss` (الألوان فاتح وداكن)، و`styles/glass.css` (كل الشكل، والأقسام الجديدة في آخره).
 
@@ -57,7 +58,7 @@
 
 - **Git Bash:** `export PATH="$PATH:/c/Program Files/Docker/Docker/resources/bin:/c/Program Files/GitHub CLI"`، و`MSYS_NO_PATHCONV=1` قبل `docker run`. **لا Python:** استخدم Node. للمسارات مع Node استخدم `C:/Users/...` وليس `/c/Users/...`.
 - **Docker Desktop** غالباً متوقف في جلسة جديدة: `Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"` (PowerShell)، وانتظر `docker info`. الاختبارات تحتاجه. `docker compose up -d --build`: قاعدة على **5433** وسيرفر على **8080** (5432 لـ Postgres آخر، لا تلمسه).
-- **الاختبارات:** `backend/./mvnw -q -o test` (240، ~3 دقائق، شغّلها في الخلفية)، و`frontend/npx ng test --watch=false` (98)، و`npm run build` (الحزمة الأولى ~457KB، الحد 500KB). لاختبار واحد: `-Dtest='BankSmsApiTest'`.
+- **الاختبارات:** `backend/./mvnw -q -o test` (276، ~3 دقائق، شغّلها في الخلفية)، و`frontend/npx ng test --watch=false` (103)، و`npm run build` (الحزمة الأولى ~467KB، الحد 500KB). لاختبار واحد: `-Dtest='BankSmsApiTest'`.
 - **الواجهة بدون دخول (الأسرع):** `preview_start` باسم `frontend`، ثم `resize_window` بـ `mobile`، ثم افتح `/login` ونفّذ بـ javascript_exec:
   `window.__mockGo = '/expenses/home'; await import('/dev/mock-api.js?' + Date.now())`
   الملف `frontend/dev/mock-api.js`: API وجلسة وهميان (`ng serve` فقط، ليس في البناء)، وحالته في `window.__mock` (`pending`، و`settings`، و`last` = آخر جسم أُرسل). أي إعادة تحميل (تعديل ملف) تمسحه: نفّذه مرة ثانية. مسار غير موجود فيه ← 404 و`mock: unmocked` في الـ console.
@@ -75,6 +76,7 @@
 - **أسماء كلاسات عامة** (`sheet`، و`row`، و`panel`، و`field`) مستخدمة في `ledger.css` و`glass.css`: استخدم بادئة (`pc-`، و`bs-`...). و`.g-hero` فيها `overflow:hidden`. **قبل أي كلاس جديد في `glass.css`:** `grep -rn '\.NAME\b\|"NAME"' frontend/src` (كلاس `.pc` لبطاقة رسائل البنك كسر نسب الإحصاءات، والحل كان `g-pct`).
 - **أيقونة داخل `app-icon`** (`display: contents`): للتدوير استهدف `app-icon:last-child svg`، وليس `svg:last-child` (يطابق كل الأيقونات).
 - **Spring:** `@Transactional` من service أخرى ثم التقاط الاستثناء يجعلها rollback-only (لذلك `CategoryService.find` يرجع `Optional`).
+- **الارتداد فوق وتحت** (2026-11-29، في 1.6.0): `overscroll-behavior:none` على `html` و`body` في `base.css` (الصفحة نفسها هي اللي تسكرول، ما في حاوية ثانية). النوافذ تبقى `contain`. **لم يُجرَّب على الآيفون** (Chrome على الكمبيوتر ما يرتد أصلاً).
 - **السحب الجانبي:** `header.top` يمتد بهامش سالب = حشوة `.wrap` (12px في `glass.css`)؛ أي فرق يجعل الصفحة تتحرك جانبياً في الآيفون. للفحص: عنصر داخل `.wrap` يتجاوز `clientWidth` بمقاس 320 و375.
 - **Guards:** `inject()` لا يعمل بعد `await`.
 - **قوالب Angular:** المسافة في آخر كتلة `@if {... }` تُحذف: استخدم `&nbsp;`. و`in` كلمة محجوزة، فلا تسمِّ خاصية `in` وتستخدمها في القالب (خطأ `NG5002`).
@@ -87,7 +89,8 @@
 - **الساعة الثابتة في الاختبارات:** كل الطلبات بنفس `received_at`، فابحث بالجهة (`byMerchant`) لا بالترتيب. وحد `@StrictRateLimit` 10 في الدقيقة لكل مستخدم يشمل `/sms/ingest` و`/sms/token`.
 - **ملفات CRLF** (`API.md`، و`CLAUDE.md`، و`SCREENS.md`، و`DATABASE.md`، و`angular.json`): التعديل بسكربت Node يحوّل لـ LF ثم يرجع، أو بأداة Edit. `sed` و`node -e` مع `\n` لا يطابقان.
 - **السكربتات الطويلة:** لا تضعها في `node -e "..."` فيها backticks أو علامات تنصيص عربية: استخدم `node - <<'EOF'` أو ملفاً في scratchpad.
-- **قاعدة Docker المحلية فيها `V9`** (`V10` يُطبَّق مع أول تشغيل): لا يُعدَّل أي migration مطبَّق؛ الجديد `V11`، ويُضاف رقمه في `MigrationTest`.
+- **قاعدة Docker المحلية فيها `V9`** (`V10` و`V11` يُطبَّقان مع أول تشغيل): لا يُعدَّل أي migration مطبَّق؛ الجديد `V12`، ويُضاف رقمه في `MigrationTest`.
+- **`FakeSms.debit` رصيدها 4321.00:** مع دورة مفتوحة يُضاف للرسالة سطر فرق (B-24). لرسالة برصيد محدد: `FakeSms.debitLeaving`.
 
 ## 7. الأسرار والتوكنات
 

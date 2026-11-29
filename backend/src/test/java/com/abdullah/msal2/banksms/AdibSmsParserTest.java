@@ -54,6 +54,24 @@ class AdibSmsParserTest {
 	}
 
 	@Test
+	void theBalanceAfterTheDebitIsRead() {
+		// B-24: compared with the app
+		assertThat(read(debit("12.00", "987", "BLUE FALCON CAFE", "Du bai", "528.00")).balance())
+				.isEqualTo(new BigDecimal("528.00"));
+		assertThat(read(debit("12.00", "987", "BLUE FALCON CAFE", "Du bai", "12,345.67")).balance())
+				.isEqualTo(new BigDecimal("12345.67"));
+		assertThat(read(debit("12.00", "987", "BLUE FALCON CAFE", "Du bai", "-3.21")).balance())
+				.isEqualTo(new BigDecimal("-3.21"));
+	}
+
+	@Test
+	void aBalanceInAnotherShapeIsNoBalanceButStillADebit() {
+		Debit d = read(debit("12.00", "987", "BLUE FALCON CAFE", "Du bai", "not shown"));
+		assertThat(d.amount()).isEqualByComparingTo("12.00");
+		assertThat(d.balance()).isNull();
+	}
+
+	@Test
 	void anAmountWithThousandsSeparators() {
 		Debit d = read(debit("1,250.00", "987", "DESERT FURNITURE", "Du bai"));
 		assertThat(d.amount()).isEqualTo(new BigDecimal("1250.00"));

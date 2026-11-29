@@ -36,6 +36,13 @@ export class EntrySheets {
     await this.sheets.open(PasteSmsSheet, 'الصق رسالة البنك', { text });
   }
 
+  /** B-24: a difference from the bank, recorded as one or more operations */
+  async settleDiff(): Promise<void> {
+    if (!this.store.home()?.bankBalance) return;
+    const { BankDiffSheet } = await import('./bank-diff-sheet');
+    await this.sheets.open(BankDiffSheet, 'الفرق عن البنك');
+  }
+
   async edit(entry: Entry): Promise<void> {
     const { EntrySheet } = await import('./entry-sheet');
     await this.sheets.open(EntrySheet, 'تعديل', { editing: entry });

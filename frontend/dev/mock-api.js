@@ -41,6 +41,8 @@ const mock = window.__mock = {
       { id: 'k3', budgetId: B, keyword: 'CHARITY', categoryId: 'c-charity' }, { id: 'k4', budgetId: B, keyword: 'FASTBITE', categoryId: null }],
   },
   last: null,
+  // The bank against the app (B-24): set to null for none
+  bankBalance: { bank: '1747.50', app: '1759.50', diff: '12.00', cycleStart: '2026-11-01' },
 };
 
 const summary = {
@@ -71,7 +73,8 @@ const routes = [
   ['GET', /\/accounts$/, () => [{ id: A, name: 'مصاريفي', isArchived: false, sortOrder: 0, version: 0 }]],
   ['GET', /\/categories$/, () => categories],
   ['GET', /\/home$/, () => ({ today: TODAY, account: { id: A, name: 'مصاريفي' }, activeAccounts: [{ id: A, name: 'مصاريفي' }], cycleKeys: ['cy1'],
-    selected: { key: 'cy1', cycle, summary, noCycleTotal: null }, recent: mock.entries.slice(0, 5), pendingCount: mock.pending.length, pendingTotal: mock.pending.length })],
+    selected: { key: 'cy1', cycle, summary, noCycleTotal: null }, recent: mock.entries.slice(0, 5), pendingCount: mock.pending.length, pendingTotal: mock.pending.length,
+    bankBalance: mock.bankBalance })],
   ['GET', /\/entries\/quick$/, () => ({ shortcuts: [], categoryOrder: ['c-food', 'c-coffee', 'c-groc'] })],
   ['GET', /\/entries\/suggestions$/, (url) => ({ suggestions: url.includes('c-food') ? ['غداء', 'عشاء', 'ريوق'] : url.includes('c-coffee') ? ['قهوة'] : [] })],
   ['GET', /\/entries\/deleted$/, () => []],
@@ -98,6 +101,19 @@ const routes = [
     mock.pending.unshift({ id: 'p' + Date.now(), accountId: A, amount, merchant: 'FESCO SUPERMARKET LLC', categoryId: 'c-groc',
       askEachTime: false, receivedAt: new Date().toISOString(), entryDate: TODAY, smsText: data.text });
     return { status: 'PENDING', message: 'طلب جديد: ' + amount + ' د.إ · بقالة' };
+  }],
+  ['POST', /^\/accounts\/a1\/bank-balance\/settle$/, (url, data) => {
+    if (!mock.bankBalance || data.diff !== mock.bankBalance.diff) return [{ code: 'SRV-011-E005', message: 'تغيّر الفرق عن البنك. افتحه من جديد.', details: [] }, 409];
+    const type = Number(data.diff) > 0 ? 'EXPENSE' : 'INCOME';
+    const made = data.lines.map((l, i) => ({ ...entry('e' + Date.now() + i, l.amount, l.name, l.categoryId, l.entryDate, type), cycleKey: 'cy1' }));
+    mock.entries.unshift(...made);
+    mock.bankBalance = null;
+    return [{ entries: made, balance: null }, 201];
+  }],
+  ['POST', /^\/accounts\/a1\/bank-balance\/skip$/, (url, data) => {
+    if (!mock.bankBalance || data.diff !== mock.bankBalance.diff) return [{ code: 'SRV-011-E005', message: 'تغيّر الفرق عن البنك. افتحه من جديد.', details: [] }, 409];
+    mock.bankBalance = null;
+    return [undefined, 204];
   }],
   ['GET', /^\/sms\/settings$/, () => mock.settings],
   ['POST', /^\/sms\/token$/, () => {

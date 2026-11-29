@@ -1,5 +1,7 @@
 package com.abdullah.msal2.banksms;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,10 +27,14 @@ import com.abdullah.msal2.banksms.BankSmsDtos.LinkRequest;
 import com.abdullah.msal2.banksms.BankSmsDtos.NewTokenResponse;
 import com.abdullah.msal2.banksms.BankSmsDtos.PendingEntryResponse;
 import com.abdullah.msal2.banksms.BankSmsDtos.SettingsResponse;
+import com.abdullah.msal2.banksms.BankSmsDtos.SettleRequest;
+import com.abdullah.msal2.banksms.BankSmsDtos.SettleResponse;
+import com.abdullah.msal2.banksms.BankSmsDtos.SkipRequest;
 import com.abdullah.msal2.expenses.EntryDtos.EntryResponse;
 import com.abdullah.msal2.system.ServiceCode;
 import com.abdullah.msal2.system.access.CurrentUser;
 import com.abdullah.msal2.system.access.StrictRateLimit;
+import com.abdullah.msal2.system.time.Today;
 
 /**
  * SRV-011: bank messages (BANK-SMS.md 4.3 and 4.5, API.md SRV-011). {@code /sms/ingest} is called
@@ -43,13 +49,21 @@ public class BankSmsController {
 	private final PendingEntryService pending;
 	private final SmsSettingsService settings;
 	private final PendingPush notify;
+	private final BalanceSettleService balance;
+	private final Clock clock;
 
 	public BankSmsController(SmsIngestService ingest, PendingEntryService pending, SmsSettingsService settings,
-			PendingPush notify) {
+			PendingPush notify, BalanceSettleService balance, Clock clock) {
 		this.ingest = ingest;
 		this.pending = pending;
 		this.settings = settings;
 		this.notify = notify;
+		this.balance = balance;
+		this.clock = clock;
+	}
+
+	private LocalDate today(CurrentUser user) {
+		return Today.of(clock, user.timeZone());
 	}
 
 	// ── The shortcut ────────────────────────────────────────────
@@ -57,7 +71,7 @@ public class BankSmsController {
 	@PostMapping(SmsSecurityConfig.INGEST_PATH)
 	@StrictRateLimit
 	public IngestResponse ingest(CurrentUser user, @Valid @RequestBody IngestRequest request) {
-		IngestResponse response = ingest.ingest(user, request.text());
+		IngestResponse response = ingest.ingest(user, request.text(), false);
 		// After the entry is saved: the number on the app icon (B-22)
 		if (response.status() == IngestStatus.PENDING) {
 			notify.newPending(user.id(), response.message());
@@ -72,7 +86,7 @@ public class BankSmsController {
 	 */
 	@PostMapping("/sms/paste")
 	public IngestResponse paste(CurrentUser user, @Valid @RequestBody IngestRequest request) {
-		return ingest.ingest(user, request.text());
+		return ingest.ingest(user, request.text(), true);
 	}
 
 	// ── Review ──────────────────────────────────────────────────
@@ -85,13 +99,30 @@ public class BankSmsController {
 	@PostMapping("/pending-entries/{id}/approve")
 	@ResponseStatus(HttpStatus.CREATED)
 	public EntryResponse approve(CurrentUser user, @PathVariable UUID id, @Valid @RequestBody ApproveRequest request) {
-		return pending.approve(user.id(), id, request);
+		return pending.approve(user.id(), id, request, today(user));
 	}
 
 	@DeleteMapping("/pending-entries/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void ignore(CurrentUser user, @PathVariable UUID id) {
-		pending.ignore(user.id(), id);
+		pending.ignore(user.id(), id, today(user));
+	}
+
+	// ── The bank's balance (B-24) ───────────────────────────────
+
+	/** "سجّل الفرق": the difference as one or more entries, all at once. */
+	@PostMapping("/accounts/{accountId}/bank-balance/settle")
+	@ResponseStatus(HttpStatus.CREATED)
+	public SettleResponse settle(CurrentUser user, @PathVariable UUID accountId,
+			@Valid @RequestBody SettleRequest request) {
+		return balance.settle(user.id(), accountId, request, today(user));
+	}
+
+	/** "تخطَّ": accepts the difference for the open cycle. */
+	@PostMapping("/accounts/{accountId}/bank-balance/skip")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void skip(CurrentUser user, @PathVariable UUID accountId, @Valid @RequestBody SkipRequest request) {
+		balance.skip(user.id(), accountId, request.diff(), today(user));
 	}
 
 	// ── Settings ────────────────────────────────────────────────

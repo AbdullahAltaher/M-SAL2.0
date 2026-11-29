@@ -22,8 +22,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PendingEntries {
 
+	/**
+	 * @param inBankBalance its debit is known to be in the bank's balance kept (B-24): false for a
+	 *                      pasted message that may be older or newer than it (B-23)
+	 */
 	public record Row(UUID id, UUID userId, UUID budgetId, UUID accountId, BigDecimal amount, String merchant,
-			UUID suggestedCategoryId, Instant receivedAt, LocalDate entryDate, String smsText, String smsHash) {
+			UUID suggestedCategoryId, Instant receivedAt, LocalDate entryDate, String smsText, String smsHash,
+			boolean inBankBalance) {
 
 		/** For {@code audit_log}: everything but the message, which holds the balance (B-07). */
 		public Map<String, Object> withoutText() {
@@ -40,13 +45,13 @@ public class PendingEntries {
 
 	private static final String COLUMNS = """
 			p.id, p.user_id, p.budget_id, p.account_id, p.amount, p.merchant, p.suggested_category_id, p.received_at,
-			p.entry_date, p.sms_text, p.sms_hash
+			p.entry_date, p.sms_text, p.sms_hash, p.in_bank_balance
 			""";
 
 	private static final RowMapper<Row> ROW = (rs, i) -> new Row(rs.getObject(1, UUID.class),
 			rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class), rs.getBigDecimal(5),
 			rs.getString(6), rs.getObject(7, UUID.class), rs.getTimestamp(8).toInstant(), rs.getDate(9).toLocalDate(),
-			rs.getString(10), rs.getString(11));
+			rs.getString(10), rs.getString(11), rs.getBoolean(12));
 
 	private final JdbcTemplate jdbc;
 
@@ -58,18 +63,24 @@ public class PendingEntries {
 	public boolean insert(Row row) {
 		return jdbc.update("""
 				insert into msal.pending_entries (id, user_id, budget_id, account_id, amount, merchant,
-				    suggested_category_id, received_at, entry_date, sms_text, sms_hash, created_at)
-				values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				    suggested_category_id, received_at, entry_date, sms_text, sms_hash, created_at, in_bank_balance)
+				values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				on conflict (user_id, sms_hash) do nothing
 				""", row.id(), row.userId(), row.budgetId(), row.accountId(), row.amount(), row.merchant(),
 				row.suggestedCategoryId(), Timestamp.from(row.receivedAt()), Date.valueOf(row.entryDate()), row.smsText(),
-				row.smsHash(), Timestamp.from(row.receivedAt())) == 1;
+				row.smsHash(), Timestamp.from(row.receivedAt()), row.inBankBalance()) == 1;
 	}
 
 	/** Newest first. */
 	public List<Row> ofBudget(UUID budgetId) {
 		return jdbc.query("select " + COLUMNS + " from msal.pending_entries p where p.budget_id = ?"
 				+ " order by p.received_at desc, p.id", ROW, budgetId);
+	}
+
+	/** The account's messages waiting for review, oldest first (B-24). */
+	public List<Row> ofAccount(UUID accountId) {
+		return jdbc.query("select " + COLUMNS + " from msal.pending_entries p where p.account_id = ?"
+				+ " order by p.received_at, p.id", ROW, accountId);
 	}
 
 	/** The user's pending entry, if its budget is not deleted. */

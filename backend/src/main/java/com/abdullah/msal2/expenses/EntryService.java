@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.abdullah.msal2.accounts.Account;
 import com.abdullah.msal2.accounts.AccountRepository;
+import com.abdullah.msal2.banksms.BankBalances;
 import com.abdullah.msal2.banksms.PendingEntries;
 import com.abdullah.msal2.budget.Budget;
 import com.abdullah.msal2.budget.BudgetService;
@@ -65,11 +66,12 @@ public class EntryService {
 	private final CategoryService categories;
 	private final AuditService audit;
 	private final PendingEntries pending;
+	private final BankBalances bankBalances;
 	private final Clock clock;
 
 	public EntryService(EntryRepository entries, LedgerService ledgers, AccountRepository accounts,
 			SalaryCycleRepository cycles, BudgetService budgets, CategoryService categories, AuditService audit,
-			PendingEntries pending, Clock clock) {
+			PendingEntries pending, BankBalances bankBalances, Clock clock) {
 		this.entries = entries;
 		this.ledgers = ledgers;
 		this.accounts = accounts;
@@ -78,6 +80,7 @@ public class EntryService {
 		this.categories = categories;
 		this.audit = audit;
 		this.pending = pending;
+		this.bankBalances = bankBalances;
 		this.clock = clock;
 	}
 
@@ -106,7 +109,8 @@ public class EntryService {
 				.stream().filter(a -> !a.isArchived()).map(a -> new AccountRef(a.getId(), a.getName())).toList();
 		return new HomeResponse(today, new AccountRef(accountId, ledger.account().getName()), active,
 				CycleKey.all(ledger.cycles(), ledger.entries()), selection, recent,
-				pending.count(ledger.account().getBudgetId()), pending.countOfUser(userId));
+				pending.count(ledger.account().getBudgetId()), pending.countOfUser(userId),
+				bankBalances.shown(userId, ledger, today));
 	}
 
 	/** The entries of a cycle grouped by day, filtered by text and category (R-ENT-10, R-ENT-11). */
