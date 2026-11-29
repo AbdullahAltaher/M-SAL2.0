@@ -113,7 +113,13 @@ export class StatsView {
       const accountId = this.store.accountId();
       const key = this.store.selectedKey();
       if (!accountId || !key) return;
-      void this.api.stats(accountId, key).then((s) => this.stats.set(s)).catch((e: ApiError) => this.toasts.show(e.message));
+      // What home fetched in the background shows at once (D-43); the fresh ones follow
+      const ready = untracked(() => this.store.stats());
+      if (ready?.scope === accountId + '|' + key) this.stats.set(ready.stats);
+      void this.api.stats(accountId, key).then((s) => {
+        this.stats.set(s);
+        this.store.stats.set({ scope: accountId + '|' + key, stats: s });
+      }).catch((e: ApiError) => this.toasts.show(e.message));
       // Another account or cycle closes the open category; a change in the same one reloads it
       const scope = accountId + '|' + key;
       if (scope !== this.scope) {

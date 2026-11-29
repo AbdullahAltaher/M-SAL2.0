@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { Api } from '../../core/api/api';
-import { Account, Category, Entry, Home } from '../../core/api/models';
+import { Account, Category, Entry, Home, Stats } from '../../core/api/models';
 import { BudgetsStore } from '../../core/data/budgets-store';
 import { showBadge } from '../../core/pwa/app-badge';
 import { Toasts } from '../../shared/toast/toast';
@@ -71,6 +71,35 @@ export class ExpensesStore {
     this.home.set(home);
     // The messages waiting for review stay on the app icon until reviewed (B-22)
     showBadge(home.pendingTotal ?? 0);
+    this.prefetchStats();
+  }
+
+  /**
+   * The statistics of the account and cycle on screen, fetched in the background after home
+   * (D-43), so the statistics page shows them at once; it fetches them again behind. Kept in
+   * memory only, never on the device.
+   */
+  readonly stats = signal<{ scope: string; stats: Stats } | null>(null);
+  private statsTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** "account|cycle", what statistics belong to */
+  statsScope(): string | null {
+    const accountId = this.accountId();
+    const key = this.selectedKey();
+    return accountId && key ? accountId + '|' + key : null;
+  }
+
+  private prefetchStats(): void {
+    if (this.statsTimer) clearTimeout(this.statsTimer);
+    // After home has drawn, so it never slows it down
+    this.statsTimer = setTimeout(() => {
+      const scope = this.statsScope();
+      if (!scope) return;
+      const [accountId, key] = scope.split('|');
+      this.api.stats(accountId, key).then((stats) => {
+        if (this.statsScope() === scope) this.stats.set({ scope, stats });
+      }, () => undefined);
+    }, 400);
   }
 
   catOf(id: string | null | undefined): Pick<Category, 'name' | 'emoji'> {

@@ -50,9 +50,11 @@ class Host {
 
 describe('PendingCard (BANK-SMS.md B-18)', () => {
   const approved: unknown[] = [];
+  let offline = false;
 
   beforeEach(async () => {
     approved.length = 0;
+    offline = false;
     await TestBed.configureTestingModule({
       imports: [Host],
       providers: [
@@ -66,6 +68,7 @@ describe('PendingCard (BANK-SMS.md B-18)', () => {
           useValue: {
             suggestions: async () => ({ suggestions: [] }),
             approvePending: async (id: string, body: unknown) => {
+              if (offline) throw { code: 'NETWORK', message: 'لا يوجد اتصال، لا يمكن الحفظ الآن.' };
               approved.push({ id, body });
               return { id: 'e1', amount: '12.00', accountId: 'a1', cycleKey: 'cy1' };
             },
@@ -131,6 +134,7 @@ describe('PendingCard (BANK-SMS.md B-18)', () => {
     await settle(fixture);
     expect(approved).toEqual([{ id: 'p1', body: { categoryId: 'c-shop', name: 'هدية', remember: true, entryDate: '2026-11-11' } }]);
     expect(host.done.map((d) => d.remembered)).toEqual(['c-shop']);
+    expect(host.done[0].kind).toBe('approve');
   });
 
   it('counts on another day when picked, such as yesterday after midnight (B-21)', async () => {
@@ -170,10 +174,31 @@ describe('PendingCard (BANK-SMS.md B-18)', () => {
     expect(el.querySelector('.pc-sms')?.textContent).toBe('Transaction of AED 12.00 debited ...');
   });
 
+  it('goes at the tap, and comes back as it was with the reason when the save fails (D-43)', async () => {
+    offline = true;
+    const { el, fixture, host } = render();
+    const name = el.querySelector<HTMLInputElement>('.pc-name')!;
+    name.value = 'غداء';
+    name.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    el.querySelector<HTMLButtonElement>('.pc-acts .primary')!.click();
+    fixture.detectChanges();
+    // gone at once, before any answer
+    expect((fixture.nativeElement as HTMLElement).querySelector('app-pending-card')!.classList).toContain('leaving');
+    await settle(fixture);
+    const card = (fixture.nativeElement as HTMLElement).querySelector('app-pending-card')!;
+    expect(card.classList).not.toContain('leaving');
+    expect(card.classList).not.toContain('gone');
+    expect(el.querySelector('.pc-err')?.textContent).toContain('لا يوجد اتصال');
+    expect(el.querySelector<HTMLInputElement>('.pc-name')!.value).toBe('غداء');
+    expect(host.done).toEqual([]);
+  });
+
   it('ignoring tells the page, without an entry', async () => {
     const { el, fixture, host } = render();
     el.querySelector<HTMLButtonElement>('.pc-acts .g-btn:not(.primary)')!.click();
     await settle(fixture);
-    expect(host.done).toEqual([{ id: 'p1' }]);
+    expect(host.done.map((d) => [d.id, d.kind])).toEqual([['p1', 'ignore']]);
+    expect(await host.done[0].request).toBeUndefined();
   });
 });
