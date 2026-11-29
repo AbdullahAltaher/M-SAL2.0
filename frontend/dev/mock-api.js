@@ -84,6 +84,11 @@ const routes = [
   ['GET', /\/stats$/, () => ({ total: '1240.50', dailyAverage: '155.06', count: 23, extra: '0.00',
     categories: [{ categoryId: 'c-groc', total: '640.25', pct: 51.6 }, { categoryId: 'c-fuel', total: '360.00', pct: 29 }, { categoryId: 'c-coffee', total: '240.25', pct: 19.4 }],
     lastDays: [{ date: TODAY, total: '18.00' }], trend: [{ cycleId: 'cy1', start: '2026-11-01', total: '1240.50' }], changes: [], hasPreviousCycle: false })],
+  ['POST', /^\/budgets\/b1\/entries$/, (url, data) => {
+    const e = { ...entry('e' + Date.now(), Number(data.amount).toFixed(2), data.name, data.categoryId, data.entryDate, data.type), cycleKey: 'cy1' };
+    mock.entries.unshift(e);
+    return [e, 201];
+  }],
   ['GET', /\/pending-entries$/, () => mock.pending],
   ['POST', /^\/pending-entries\/(\w+)\/approve$/, (url, data, m) => {
     const p = mock.pending.find((x) => x.id === m[1]);

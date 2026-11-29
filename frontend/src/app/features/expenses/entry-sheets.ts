@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
-import { Entry, EntryType } from '../../core/api/models';
+import { Entry, EntryInput, EntryType } from '../../core/api/models';
 import { Dialogs } from '../../shared/sheet/dialogs';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
@@ -41,6 +41,14 @@ export class EntrySheets {
     if (!this.store.home()?.bankBalance) return;
     const { BankDiffSheet } = await import('./bank-diff-sheet');
     await this.sheets.open(BankDiffSheet, 'الفرق عن البنك');
+  }
+
+  /** A save that failed after its sheet closed: the sheet again, as it was, with the reason */
+  async retry(draft: EntryInput, editing: Entry | null, failed: string): Promise<void> {
+    this.store.refresh();
+    const { EntrySheet } = await import('./entry-sheet');
+    const title = editing ? 'تعديل' : draft.type === 'INCOME' ? 'دخل جديد' : 'مصروف جديد';
+    await this.sheets.open(EntrySheet, title, { editing, draft, failed, presetType: draft.type });
   }
 
   async edit(entry: Entry): Promise<void> {

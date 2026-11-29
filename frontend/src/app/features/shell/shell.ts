@@ -82,9 +82,20 @@ export class Shell {
     const sub = this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe((e) => this.applySection(e.urlAfterRedirects));
 
-    // The header shrinks after a little scrolling (M-SAL's topHeader.shrunk)
-    const onScroll = () => this.shrunk.set(window.scrollY > 12);
+    // The header shrinks after a little scrolling (M-SAL's topHeader.shrunk). While the page
+    // scrolls, the wallet behind the glass rests, so the iPhone only moves the page
+    const root = this.document.documentElement;
+    let still: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = () => {
+      this.shrunk.set(window.scrollY > 12);
+      root.classList.add('x-busy');
+      if (still) clearTimeout(still);
+      still = setTimeout(() => root.classList.remove('x-busy'), 300);
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
+
+    // Under a sheet or a thanks card (both glass) the wallet rests too
+    effect(() => root.classList.toggle('x-held', !!this.sheets.current() || !!this.gratitude.card()));
 
     // Nothing in the background moves while the app is not on screen
     const onVisibility = () => this.document.documentElement.classList.toggle('x-paused', this.document.hidden);
@@ -103,7 +114,8 @@ export class Shell {
       sub.unsubscribe();
       window.removeEventListener('scroll', onScroll);
       this.document.removeEventListener('visibilitychange', onVisibility);
-      this.document.documentElement.classList.remove('x-paused');
+      root.classList.remove('x-paused', 'x-busy', 'x-held');
+      if (still) clearTimeout(still);
     });
   }
 

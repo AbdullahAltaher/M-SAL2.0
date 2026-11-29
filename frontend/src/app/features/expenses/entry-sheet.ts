@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effec
 
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
-import { Cycle, Entry, EntryType, QuickPicks } from '../../core/api/models';
+import { Cycle, Entry, EntryInput, EntryType, QuickPicks } from '../../core/api/models';
 import { SessionStore } from '../../core/session/session-store';
 import { parseEntryAmount, toLatinDigits } from '../../core/util/amounts';
 import { addDays, dayLabel, fullArabicDate, parseDate, shortArabicDate } from '../../core/util/dates';
@@ -11,7 +11,7 @@ import { Icon } from '../../shared/components/icon';
 import { Collapse } from '../../shared/directives/collapse';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
-import { Gratitude } from '../gratitude/gratitude';
+import { AFTER_COIN_MS, Gratitude } from '../gratitude/gratitude';
 import { flyCoin } from './coin-flight';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
@@ -41,6 +41,9 @@ export class EntrySheet implements OnInit {
 
   readonly editing = input<Entry | null>(null);
   readonly presetType = input<EntryType>('EXPENSE');
+  /** What was being saved when the save failed, and why */
+  readonly draft = input<EntryInput | null>(null);
+  readonly failed = input('');
 
   protected readonly unit = AED;
   protected readonly today = inject(SessionStore).today() ?? '';
@@ -98,7 +101,18 @@ export class EntrySheet implements OnInit {
 
   ngOnInit(): void {
     const e = this.editing();
-    if (e) {
+    const d = this.draft();
+    if (d) {
+      // A save that failed after the sheet closed: everything as it was, with the reason
+      this.type.set(d.type);
+      this.amount.set(String(Number(d.amount)));
+      this.categoryId.set(d.categoryId);
+      this.name.set(d.name);
+      this.date.set(d.entryDate);
+      this.accountId.set(d.accountId);
+      this.hint.set(this.failed());
+      void this.loadSuggestions();
+    } else if (e) {
       this.type.set(e.type);
       this.amount.set(String(Number(e.amount)));
       this.categoryId.set(e.categoryId);
@@ -174,20 +188,12 @@ export class EntrySheet implements OnInit {
   }
 
   /** One tap saves it, then "تراجع" removes it for good (R-ENT-14). */
-  protected async saveShortcut(s: QuickPicks['shortcuts'][number]): Promise<void> {
+  protected saveShortcut(s: QuickPicks['shortcuts'][number]): void {
     if (this.busy()) return;
-    this.busy.set(true);
-    try {
-      const saved = await this.api.createEntry(this.store.budgetId() ?? '', {
-        type: 'EXPENSE', amount: s.amount, name: s.name, categoryId: s.categoryId,
-        entryDate: this.date(), accountId: this.accountId() ?? '',
-      });
-      this.afterSave(saved, null, true);
-    } catch (error) {
-      this.hint.set((error as ApiError).message);
-    } finally {
-      this.busy.set(false);
-    }
+    this.send({
+      type: 'EXPENSE', amount: s.amount, name: s.name, categoryId: s.categoryId,
+      entryDate: this.date(), accountId: this.accountId() ?? '',
+    }, null, true);
   }
 
   /** In the tap: the clipboard is read, then the paste sheet takes this one's place (B-23). */
@@ -212,7 +218,7 @@ export class EntrySheet implements OnInit {
   }
 
   /** Checked in the order of R-ENT-02, with M-SAL's messages. */
-  protected async commit(): Promise<void> {
+  protected commit(): void {
     if (this.busy()) return;
     const amount = parseEntryAmount(this.amount());
     if (amount === null) {
@@ -238,30 +244,37 @@ export class EntrySheet implements OnInit {
       this.hint.set('تاريخ غير صالح.');
       return;
     }
-    const body = { type: this.type(), amount, name, categoryId, entryDate: this.date(), accountId: this.accountId() ?? '' };
-    const editing = this.editing();
-    this.busy.set(true);
-    try {
-      const saved = editing
-        ? await this.api.patchEntry(editing.id, { ...body, version: editing.version })
-        : await this.api.createEntry(this.store.budgetId() ?? '', body);
-      this.afterSave(saved, editing, false);
-    } catch (error) {
-      this.hint.set((error as ApiError).message);
-    } finally {
-      this.busy.set(false);
-    }
+    const body: EntryInput = { type: this.type(), amount, name, categoryId, entryDate: this.date(), accountId: this.accountId() ?? '' };
+    this.send(body, this.editing(), false);
   }
 
-  private afterSave(saved: Entry, editing: Entry | null, undoable: boolean): void {
+  /**
+   * The sheet closes at the tap and the coin flies at once; the save runs meanwhile, so the
+   * server's answer (0.15 to 0.3s on the phone) is hidden by the motion (2026-11-29). If it fails
+   * (no connection, changed on another device), the sheet opens again as it was, with the reason.
+   */
+  private send(body: EntryInput, editing: Entry | null, undoable: boolean): void {
+    this.busy.set(true);
+    const started = performance.now();
+    const request = editing
+      ? this.api.patchEntry(editing.id, { ...body, version: editing.version })
+      : this.api.createEntry(this.store.budgetId() ?? '', body);
+    this.sheets.close();
+    // a coin from + to the account card, then its numbers count down (DESIGN.md D-10, D-24)
+    if (!editing && body.type === 'EXPENSE') flyCoin(document.querySelector('.xbar .fab'), document.querySelector('app-home-view .g-hero'));
+    request.then(
+      (saved) => this.afterSave(saved, editing, undoable, performance.now() - started),
+      (error: ApiError) => void this.entrySheets.retry(body, editing, error.message),
+    );
+  }
+
+  private afterSave(saved: Entry, editing: Entry | null, undoable: boolean, waited: number): void {
     this.store.jumpTo(saved);
-    this.sheets.close(saved);
     if (!editing) {
       this.store.markFresh(saved.id);
-      // a coin from + to the account card, then its numbers count down (DESIGN.md D-10, D-24)
-      if (saved.type === 'EXPENSE') flyCoin(document.querySelector('.xbar .fab'), document.querySelector('app-home-view .g-hero'));
-      // Thanks after every entry added, once the coin has landed (D-42)
-      this.gratitude.added(saved.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', saved.amount, saved.type === 'EXPENSE' ? undefined : 250);
+      // Thanks after every entry added, once the coin has landed (D-42), counted from the tap
+      const delay = saved.type === 'EXPENSE' ? AFTER_COIN_MS : 250;
+      this.gratitude.added(saved.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', saved.amount, Math.max(0, delay - waited));
     }
     const accName = this.store.accounts().find((a) => a.id === saved.accountId)?.name;
     const label = editing ? 'حُفظ التعديل: ' : saved.type === 'INCOME' ? 'أُضيف دخل: ' : 'أُضيف: ';

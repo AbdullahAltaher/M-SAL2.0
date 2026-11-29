@@ -2,13 +2,15 @@
    section (body.x-on); since the one identity (DESIGN.md D-01) they apply to the whole app. */
 /* ---- background: the slow blurred circles everywhere (D-09) ---- */
 .xbg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:linear-gradient(180deg,var(--x-bg0) 0%,var(--x-bg1) 100%)}
-.xbg .blob{position:absolute;width:560px;height:560px;border-radius:50%;background:radial-gradient(closest-side,var(--x-blob),transparent 72%);animation:xblob 80s ease-in-out infinite alternate}
+/* The light spots stay still: moving 70px in 80s could not be seen, yet every glass layer above
+   them (header, bar, cards) was blurred again on every frame, which made the iPhone stutter (2026-11-29) */
+.xbg .blob{position:absolute;width:560px;height:560px;border-radius:50%;background:radial-gradient(closest-side,var(--x-blob),transparent 72%)}
 .xbg .b1{left:-240px;top:-180px}
-.xbg .b2{right:-280px;top:34%;animation-duration:100s;animation-delay:-25s}
-.xbg .b3{left:-140px;bottom:-260px;animation-duration:90s;animation-delay:-40s}
-@keyframes xblob{from{transform:translate3d(0,0,0)}to{transform:translate3d(70px,50px,0)}}
+.xbg .b2{right:-280px;top:34%}
+.xbg .b3{left:-140px;bottom:-260px}
 /* nothing moves while the app is in the background */
-html.x-paused .xbg *{animation-play-state:paused !important}
+/* The floating wallet (D-09) rests while the app is hidden, while the page scrolls, and under a sheet or a card */
+html.x-paused .xbg *,html.x-busy .xbg *,html.x-held .xbg *{animation-play-state:paused !important}
 /* ---- header (D-08, D-14): the person's name with its menu, the saved mark, the switch ---- */
 header.top{background:var(--x-glass-solid);border-bottom:1px solid var(--x-line)}
 @supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
