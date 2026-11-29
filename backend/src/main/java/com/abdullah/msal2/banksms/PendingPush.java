@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -30,18 +31,35 @@ public class PendingPush {
 	private final PendingEntries pending;
 	private final JsonMapper json;
 	private final JdbcTemplate jdbc;
+	private final boolean async;
 
-	public PendingPush(UserPush push, PendingEntries pending, JsonMapper json, JdbcTemplate jdbc) {
+	/** @param async send after the shortcut has its answer (off in tests, to check what is sent) */
+	public PendingPush(UserPush push, PendingEntries pending, JsonMapper json, JdbcTemplate jdbc,
+			@Value("${msal.push-async:true}") boolean async) {
 		this.push = push;
 		this.pending = pending;
 		this.json = json;
 		this.jdbc = jdbc;
+		this.async = async;
 	}
 
+	/**
+	 * Sends on its own thread: the push services took 0.7 to 0.9s, and the shortcut's notification
+	 * waited for them (seen in the logs, 2026-11-29).
+	 */
 	public void newPending(UUID userId, String line) {
 		if (!push.enabled()) {
 			return;
 		}
+		if (async) {
+			Thread.ofVirtual().name("bank-sms-push").start(() -> send(userId, line));
+		}
+		else {
+			send(userId, line);
+		}
+	}
+
+	private void send(UUID userId, String line) {
 		try {
 			if (!Boolean.TRUE.equals(jdbc.queryForObject(
 					"select bank_sms_push from msal.app_users where id = ?", Boolean.class, userId))) {

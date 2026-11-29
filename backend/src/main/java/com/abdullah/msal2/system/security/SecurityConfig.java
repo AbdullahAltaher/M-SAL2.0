@@ -1,6 +1,9 @@
 package com.abdullah.msal2.system.security;
 
+import java.net.MalformedURLException;
+import java.net.URI;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,6 +24,9 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.proc.SecurityContext;
 import com.abdullah.msal2.system.MsalProperties;
 import com.abdullah.msal2.system.error.ApiErrorWriter;
 import com.abdullah.msal2.system.error.ErrorCode;
@@ -65,9 +71,29 @@ public class SecurityConfig {
 		return http.build();
 	}
 
+	/**
+	 * Supabase's public keys, kept warm: by default they were kept 5 minutes, so the first
+	 * request after any pause of 5 minutes waited for Supabase (about 250 to 600ms, seen in the
+	 * logs on opening the app). Now they are kept an hour and fetched again in the background a
+	 * minute before that, so no request waits. A token signed with a key not in the set still
+	 * fetches it at once (a key rotation).
+	 */
+	static JWKSource<SecurityContext> jwkSource(String jwkSetUri) {
+		try {
+			return JWKSourceBuilder.<SecurityContext>create(URI.create(jwkSetUri).toURL())
+					.cache(TimeUnit.HOURS.toMillis(1), JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT)
+					.refreshAheadCache(TimeUnit.MINUTES.toMillis(1), true)
+					.retrying(true)
+					.build();
+		}
+		catch (MalformedURLException e) {
+			throw new IllegalStateException("Bad JWKS address", e);
+		}
+	}
+
 	@Bean
 	JwtDecoder jwtDecoder(MsalProperties properties) {
-		NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(properties.jwkSetUri())
+		NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(jwkSource(properties.jwkSetUri()))
 				.jwsAlgorithm(SignatureAlgorithm.ES256)
 				.build();
 		decoder.setJwtValidator(jwtValidator(properties.jwtIssuer()));

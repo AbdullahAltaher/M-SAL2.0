@@ -34,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * "Now" is fixed at 2026-11-11 08:00 UTC (12:00 in Dubai), the date of the examples in
  * BUSINESS_RULES.md. Supabase Auth and Web Push are mocks: tests never call the real services.
  */
-@SpringBootTest(properties = { "msal.bootstrap-admin-email=" + IntegrationTest.ADMIN_EMAIL,
+@SpringBootTest(properties = { "msal.bootstrap-admin-email=" + IntegrationTest.ADMIN_EMAIL, "msal.push-async=false",
 		"msal.push.reminder-cron=-" })
 @AutoConfigureMockMvc
 @Import({ TestcontainersConfiguration.class, FixedClockConfiguration.class })
