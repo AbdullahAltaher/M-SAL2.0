@@ -103,7 +103,7 @@
               <span class="g-card-title" dir="rtl">متوسط الصرف اليومي</span>
               <button class="day-tog" type="button" [attr.aria-expanded]="daysOpen()" (click)="toggleDays()">الأيام<app-icon name="chevD" [size]="14" [sw]="2.4" /></button>
             </div>
-            <div class="g-big"><bdi class="n" dir="ltr">{{ fmt(s.dailyAverage) }}</bdi><span class="u" dir="rtl">{{ unit }}</span></div>
+            <div class="g-big"><bdi class="n" dir="ltr"><app-count [value]="+s.dailyAverage" /></bdi><span class="u" dir="rtl">{{ unit }}</span></div>
             <div class="g-line"><span dir="rtl">مدة الدورة</span><span class="grp"><bdi dir="ltr">{{ s.totalDays }}</bdi><span dir="rtl">يوم</span></span></div>
           </section>
         }

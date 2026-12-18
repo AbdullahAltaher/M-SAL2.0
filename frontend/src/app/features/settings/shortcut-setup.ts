@@ -40,9 +40,12 @@ import { NewSmsToken } from './new-token';
     .act .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: #AEB7C9; }
     .act .tok { padding: 1px 8px; border-radius: 7px; background: #2F6BE0; color: #fff; }
     .act .var { padding: 1px 8px; border-radius: 7px; background: #3A4256; color: #fff; }
-    .act .hot { animation: hot 1.8s ease-in-out infinite; }
-    @keyframes hot { 50% { box-shadow: 0 0 0 3px rgba(47,107,224,.45); } }
-    @media (prefers-reduced-motion: reduce) { .act .hot { animation: none; } }
+    /* the ring fades in and out on a layer of its own: opacity only, nothing repainted (D-45) */
+    .act .hot { position: relative; }
+    .act .hot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+                       box-shadow: 0 0 0 3px rgba(47,107,224,.45); opacity: 0; animation: hot 1.8s ease-in-out infinite; }
+    @keyframes hot { 50% { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .act .hot::after { animation: none; } }
     .copy { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: 14px;
             background: var(--x-field); border: 1px solid var(--x-line); }
     .copy code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 500 13px/1.5 var(--num); color: var(--x-text); direction: ltr; text-align: left; }

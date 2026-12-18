@@ -1,5 +1,5 @@
 <!-- DESIGN.md D-20: fewer steps and no iPhone keyboard for the amount -->
-<div class="seg es-type" role="group" aria-label="النوع">
+<div class="seg es-type" role="group" aria-label="النوع" [attr.data-at]="type()">
   <button class="seg-b" type="button" [attr.aria-pressed]="type() === 'EXPENSE'" (click)="setType('EXPENSE')">مصروف</button>
   <button class="seg-b" type="button" [attr.aria-pressed]="type() === 'INCOME'" (click)="setType('INCOME')">دخل</button>
 </div>

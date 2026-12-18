@@ -44,4 +44,37 @@ describe('Shell (the shared header)', () => {
 
     expect([...el.querySelectorAll('.tab')].map((t) => t.textContent?.trim())).toEqual(['الميزانية', 'المصاريف']);
   });
+
+  it('slides the header away going down the page, and back going up or near the top (D-45)', async () => {
+    await TestBed.configureTestingModule({
+      imports: [Shell],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        { provide: SupabaseAuth, useValue: { signOut: async () => undefined } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(Shell);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(`${environment.apiUrl}/me`).flush(testMe(['SRV-000', 'SRV-001', 'SRV-002']));
+    http.expectOne(`${environment.apiUrl}/budgets`).flush([{ id: 'b1', name: 'الأساسي', monthLabel: 'نوفمبر 2026', sortOrder: 1, version: 0 }]);
+    await fixture.whenStable();
+    const header = (fixture.nativeElement as HTMLElement).querySelector('header.top')!;
+    const scrollTo = (y: number) => {
+      Object.defineProperty(window, 'scrollY', { value: y, configurable: true });
+      window.dispatchEvent(new Event('scroll'));
+      fixture.detectChanges();
+    };
+    try {
+      scrollTo(300);
+      expect(header.classList).toContain('away');
+      scrollTo(305); // a finger resting: no change
+      expect(header.classList).toContain('away');
+      scrollTo(250);
+      expect(header.classList).not.toContain('away');
+      scrollTo(400);
+      expect(header.classList).toContain('away');
+      scrollTo(40);
+      expect(header.classList).not.toContain('away');
+    } finally {
+      Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+    }
+  });
 });

@@ -1,7 +1,7 @@
 @if (stats(); as s) {
   <section class="g-card g-total">
     <div class="g-card-head"><span class="g-card-title" dir="rtl">إجمالي المصروف</span></div>
-    <div class="g-big"><bdi class="n" dir="ltr">{{ fmt(s.total) }}</bdi><span class="u" dir="rtl">{{ unit }}</span></div>
+    <div class="g-big"><bdi class="n" dir="ltr"><app-count [value]="+s.total" /></bdi><span class="u" dir="rtl">{{ unit }}</span></div>
     <div class="g-line"><span dir="rtl">المتوسط اليومي</span><app-money [value]="s.dailyAverage" /></div>
     <div class="g-line"><span dir="rtl">عدد المصاريف</span><bdi dir="ltr">{{ s.count }}</bdi></div>
     @if (+s.extra > 0) {

@@ -133,16 +133,46 @@ export class EntryRow {
     this.axis = null;
     if (armed && side === 'del') {
       this.offset.set(this.host.offsetWidth);
-      setTimeout(() => this.store.remove(this.entry()).catch((err: ApiError) => {
-        this.offset.set(0);
-        this.toasts.show(err.message);
-      }), 180);
+      setTimeout(() => {
+        // the row folds away, so the rows under it rise instead of jumping when the list reloads (D-45)
+        const fold = this.fold();
+        this.store.remove(this.entry()).catch((err: ApiError) => {
+          fold?.cancel();
+          this.offset.set(0);
+          this.toasts.show(err.message);
+        });
+      }, 180);
     } else {
       this.offset.set(0);
       if (armed && side === 'copy') this.store.duplicate(this.entry()).catch((err: ApiError) => this.toasts.show(err.message));
     }
     // the click that follows a drag is not a tap
     setTimeout(() => (this.swiped = false), 50);
+  }
+
+  /**
+   * Height to nothing, with the list's gap, kept folded until the list reloads without it. The
+   * last row of a day takes its day (the heading too) with it, so nothing jumps after either.
+   */
+  private fold(): { cancel(): void } | null {
+    if (typeof this.host.animate !== 'function') return null;
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    const list = this.host.parentElement;
+    const day = list && list.children.length === 1 ? list.closest<HTMLElement>('.x-day') : null;
+    const target = day ?? this.host;
+    const gap = target.parentElement ? parseFloat(getComputedStyle(target.parentElement).rowGap) || 0 : 0;
+    const overflow = target.style.overflow;
+    target.style.overflow = 'hidden';
+    const animation = target.animate(
+      [{ height: target.offsetHeight + 'px', marginBottom: '0px', opacity: 1 }, { height: '0px', marginBottom: -gap + 'px', opacity: 0 }],
+      { duration: 280, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' },
+    );
+    return {
+      cancel: () => {
+        animation.cancel();
+        target.style.overflow = overflow;
+      },
+    };
   }
 
   protected cancel(): void {

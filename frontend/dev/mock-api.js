@@ -43,7 +43,31 @@ const mock = window.__mock = {
   last: null,
   // The bank against the app (B-24): set to null for none
   bankBalance: { bank: '1747.50', app: '1759.50', diff: '12.00', cycleStart: '2026-11-01' },
+  // The budget's groups and items (made-up names and amounts)
+  groups: [
+    { id: 'g1', title: 'الالتزامات', sortOrder: 0, version: 0, items: [
+      { id: 'i1', name: 'الإيجار', amount: '3500.00', isApprox: false, isDone: true, sortOrder: 0, version: 0 },
+      { id: 'i2', name: 'الإنترنت', amount: '299.00', isApprox: false, isDone: false, sortOrder: 1, version: 0 }] },
+    { id: 'g2', title: 'المصاريف', sortOrder: 1, version: 0, items: [
+      { id: 'i3', name: 'أكل', amount: '1500.00', isApprox: true, isDone: false, sortOrder: 0, version: 0 },
+      { id: 'i4', name: 'بنزين', amount: '400.00', isApprox: false, isDone: false, sortOrder: 1, version: 0 }] },
+  ],
 };
+let budgetVersion = 0;
+let nextId = 100;
+// The totals the server would send: each group's sum, and what is left of the salary after it
+const withTotals = () => {
+  let left = 9000;
+  return mock.groups.map((g) => {
+    const sub = g.items.reduce((s, i) => s + Number(i.amount || 0), 0);
+    left -= sub;
+    const approx = g.items.some((i) => i.isApprox);
+    return { ...g, totals: { subtotal: sub.toFixed(2), subtotalApprox: approx, balanceAfter: left.toFixed(2), balanceApprox: approx } };
+  });
+};
+const budgetBody = () => ({ id: B, name: 'سارة', monthLabel: 'نوفمبر', salaryLabel: 'الراتب', salary: { amount: '9000.00', isApprox: false },
+  groups: withTotals(), totals: { final: withTotals().at(-1)?.totals.balanceAfter ?? '9000.00', finalApprox: false }, lastAccountId: A, version: budgetVersion });
+const findItem = (id) => mock.groups.flatMap((g) => g.items).find((i) => i.id === id);
 
 const summary = {
   start: '2026-11-01', lastDay: null, open: true, allowance: '3000.00', extra: '0.00', budget: '3000.00', spent: '1240.50',
@@ -51,6 +75,9 @@ const summary = {
   todayBudget: '77.28', canSpendToday: '59.28', overToday: '0.00', tomorrow: '76.50', dailyAverage: '155.06', over: false, entryCount: 23,
 };
 const cycle = { id: 'cy1', startDate: '2026-11-01', expectedNextSalaryDate: '2026-12-01', lastDay: null, isOpen: true };
+// an earlier, closed cycle, to try the cycle arrows (?cycle=cy0)
+const cycle0 = { id: 'cy0', startDate: '2026-10-01', expectedNextSalaryDate: '2026-11-01', lastDay: '2026-10-31', isOpen: false };
+const summary0 = { ...summary, remaining: '412.75', spent: '2587.25', progress: 0.86, daysElapsed: 31, daysLeft: 0, dailyAverage: '83.46', entryCount: 41 };
 const me = {
   id: 'u1', email: 'sara@example.test', displayName: 'سارة', timeZone: 'Asia/Dubai', today: TODAY, roles: ['USER', 'ADMIN'],
   services: Object.fromEntries(['000', '001', '002', '003', '004', '005', '006', '007', '008', '009', '011']
@@ -68,12 +95,38 @@ const json = (body, status = 200) => new Response(body === undefined ? null : JS
 const routes = [
   ['GET', /^\/me$/, () => me],
   ['GET', /^\/budgets$/, () => [{ id: B, name: 'سارة', monthLabel: 'نوفمبر', sortOrder: 0, version: 0 }]],
-  ['GET', /^\/budgets\/b1$/, () => ({ id: B, name: 'سارة', monthLabel: 'نوفمبر', salaryLabel: 'الراتب', salary: { amount: '9000.00', isApprox: false },
-    groups: [], totals: { final: '9000.00', finalApprox: false }, lastAccountId: A, version: 0 })],
+  ['GET', /^\/budgets\/b1$/, () => budgetBody()],
+  ['PATCH', /^\/budgets\/b1$/, () => { budgetVersion++; return budgetBody(); }],
+  ['POST', /^\/budgets\/b1\/groups$/, (url, data) => {
+    const g = { id: 'g' + nextId++, title: data?.title ?? '', sortOrder: mock.groups.length, version: 0, items: [] };
+    mock.groups.push(g);
+    return [withTotals().find((x) => x.id === g.id), 201];
+  }],
+  ['PATCH', /^\/budget-groups\/(\w+)$/, (url, data, m) => {
+    const g = mock.groups.find((x) => x.id === m[1]);
+    Object.assign(g, data, { version: g.version + 1 });
+    return withTotals().find((x) => x.id === g.id);
+  }],
+  ['DELETE', /^\/budget-groups\/(\w+)$/, (url, data, m) => { mock.groups = mock.groups.filter((g) => g.id !== m[1]); return [undefined, 204]; }],
+  ['POST', /^\/budget-groups\/(\w+)\/items$/, (url, data, m) => {
+    const g = mock.groups.find((x) => x.id === m[1]);
+    const item = { id: 'i' + nextId++, name: '', amount: null, isApprox: false, isDone: false, sortOrder: g.items.length, version: 0 };
+    g.items.push(item);
+    return [item, 201];
+  }],
+  ['PATCH', /^\/budget-items\/(\w+)$/, (url, data, m) => {
+    const item = findItem(m[1]);
+    Object.assign(item, data, { version: item.version + 1 });
+    return item;
+  }],
+  ['DELETE', /^\/budget-items\/(\w+)$/, (url, data, m) => {
+    mock.groups.forEach((g) => (g.items = g.items.filter((i) => i.id !== m[1])));
+    return [undefined, 204];
+  }],
   ['GET', /\/accounts$/, () => [{ id: A, name: 'مصاريفي', isArchived: false, sortOrder: 0, version: 0 }]],
   ['GET', /\/categories$/, () => categories],
-  ['GET', /\/home$/, () => ({ today: TODAY, account: { id: A, name: 'مصاريفي' }, activeAccounts: [{ id: A, name: 'مصاريفي' }], cycleKeys: ['cy1'],
-    selected: { key: 'cy1', cycle, summary, noCycleTotal: null }, recent: mock.entries.slice(0, 5), pendingCount: mock.pending.length, pendingTotal: mock.pending.length,
+  ['GET', /\/home$/, (url) => ({ today: TODAY, account: { id: A, name: 'مصاريفي' }, activeAccounts: [{ id: A, name: 'مصاريفي' }], cycleKeys: ['cy0', 'cy1'],
+    selected: url.includes('cycle=cy0') ? { key: 'cy0', cycle: cycle0, summary: summary0, noCycleTotal: null } : { key: 'cy1', cycle, summary, noCycleTotal: null }, recent: mock.entries.slice(0, 5), pendingCount: mock.pending.length, pendingTotal: mock.pending.length,
     bankBalance: mock.bankBalance })],
   ['GET', /\/entries\/quick$/, () => ({ shortcuts: [], categoryOrder: ['c-food', 'c-coffee', 'c-groc'] })],
   ['GET', /\/entries\/suggestions$/, (url) => ({ suggestions: url.includes('c-food') ? ['غداء', 'عشاء', 'ريوق'] : url.includes('c-coffee') ? ['قهوة'] : [] })],
@@ -96,6 +149,18 @@ const routes = [
     const e = { ...entry('e' + Date.now(), p.amount, data.name, data.categoryId, data.entryDate ?? p.entryDate), cycleKey: 'cy1' };
     mock.entries.unshift(e);
     return [e, 201];
+  }],
+  ['DELETE', /^\/entries\/(\w+)$/, (url, data, m) => {
+    const e = mock.entries.find((x) => x.id === m[1]);
+    if (!e) return [{ code: 'SYS-E004', message: 'العنصر غير موجود.', details: [] }, 404];
+    mock.trash = [...(mock.trash ?? []), e];
+    mock.entries = mock.entries.filter((x) => x.id !== m[1]);
+    return [undefined, 204];
+  }],
+  ['POST', /^\/entries\/(\w+)\/restore$/, (url, data, m) => {
+    const e = (mock.trash ?? []).find((x) => x.id === m[1]);
+    if (e) mock.entries = [...mock.entries, e].sort((a, b) => b.entryDate.localeCompare(a.entryDate));
+    return e;
   }],
   ['DELETE', /^\/pending-entries\/(\w+)$/, (url, data, m) => { mock.pending = mock.pending.filter((x) => x.id !== m[1]); return [undefined, 204]; }],
   // A pasted bank message (B-23): the real server parses it and uses the user's words; here, a

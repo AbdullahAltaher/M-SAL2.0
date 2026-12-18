@@ -8,24 +8,28 @@
 </div>
 
 <div class="wrap">
-  <header class="top" id="topHeader" [class.shrunk]="shrunk()">
+  <!-- D-45: one short row (the name, the switch); it slides away while reading down and comes back on the way up -->
+  <header class="top" id="topHeader" [class.away]="away()">
     <div class="top-row">
       <button class="who" type="button" aria-haspopup="menu" [attr.aria-expanded]="menuOpen()"
               aria-label="الشخص، وإضافة أو تعديل الأشخاص" (click)="toggleMenu()">
         <span class="nm" dir="auto">{{ budgets.current()?.name }}</span>
         <app-icon name="chevD" [size]="18" [sw]="2.2" />
       </button>
-      @if (expenses()) {
-        <app-cycle-switch />
-      }
       @if (!expenses() && !admin()) {
-        <span class="saved" id="savedDot" dir="rtl" role="status" [class.on]="savedOn()" [class.bad]="ledger.failed()">
+        <span class="saved" id="savedDot" dir="rtl" role="status" [class.on]="savedOn()" [class.bad]="ledger.failed()"
+              [attr.aria-label]="ledger.failed() ? 'لم يُحفظ' : 'محفوظ'">
           <app-icon [name]="ledger.failed() ? 'alert' : 'cloudOk'" [size]="16" />
-          {{ ledger.failed() ? 'لم يُحفظ' : 'محفوظ' }}
+          @if (ledger.failed()) {<span>لم يُحفظ</span>}
         </span>
       }
+      <div class="tabs" role="tablist" dir="rtl" aria-label="الأقسام" [attr.data-at]="admin() ? 'none' : expenses() ? 'expenses' : 'budget'">
+        <span class="tab-pill" aria-hidden="true"></span>
+        <button class="tab" type="button" role="tab" [attr.aria-selected]="!expenses() && !admin()" [attr.tabindex]="expenses() || admin() ? -1 : 0" (click)="show('budget')">الميزانية</button>
+        <button class="tab" type="button" role="tab" [attr.aria-selected]="expenses()" [attr.tabindex]="expenses() ? 0 : -1" (click)="show('expenses')">المصاريف</button>
+      </div>
       @if (menuOpen()) {
-        <div class="who-menu" role="menu" aria-label="الأشخاص" dir="rtl" (keydown.escape)="closeMenu()">
+        <div class="who-menu" animate.leave="wm-out" role="menu" aria-label="الأشخاص" dir="rtl" (keydown.escape)="closeMenu()">
           @for (b of budgets.list(); track b.id) {
             <button class="wm-item" type="button" role="menuitemradio" [attr.aria-checked]="b.id === budgets.currentId()" (click)="pick(b.id)">
               <span class="ck">@if (b.id === budgets.currentId()) {<app-icon name="check" [size]="18" [sw]="2.4" />}</span>
@@ -44,11 +48,6 @@
           </button>
         </div>
       }
-    </div>
-    <div class="tabs" role="tablist" dir="rtl" aria-label="الأقسام" [attr.data-at]="admin() ? 'none' : expenses() ? 'expenses' : 'budget'">
-      <span class="tab-pill" aria-hidden="true"></span>
-      <button class="tab" type="button" role="tab" [attr.aria-selected]="!expenses() && !admin()" [attr.tabindex]="expenses() || admin() ? -1 : 0" (click)="show('budget')">الميزانية</button>
-      <button class="tab" type="button" role="tab" [attr.aria-selected]="expenses()" [attr.tabindex]="expenses() ? 0 : -1" (click)="show('expenses')">المصاريف</button>
     </div>
   </header>
 

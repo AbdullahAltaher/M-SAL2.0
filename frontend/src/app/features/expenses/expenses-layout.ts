@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 
@@ -8,6 +8,7 @@ import { AppStatus } from '../../core/pwa/app-status';
 import { weekdayDate } from '../../core/util/dates';
 import { Icon } from '../../shared/components/icon';
 import { Toasts } from '../../shared/toast/toast';
+import { CycleSwitch } from './cycle-switch';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 
@@ -15,12 +16,13 @@ const TITLES: Record<string, string> = { entries: 'المصاريف', stats: 'ا
 
 /**
  * The Expenses section (M-SAL's renderExp): the selected screen and the floating bottom bar
- * with the + button. The cycle moved to the header (cycle-switch.ts, DESIGN.md D-18); the home
- * screen has no title, its account card says where you are, and the other two keep theirs.
+ * with the + button. The cycle sits at the top of each screen, under its title, and scrolls with
+ * it (cycle-switch.ts, DESIGN.md D-18, D-45); the home screen has no title, its account card says
+ * where you are, and the other two keep theirs. One pill slides under the bar's current icon.
  */
 @Component({
   selector: 'app-expenses-layout',
-  imports: [RouterOutlet, RouterLink, Icon],
+  imports: [RouterOutlet, RouterLink, Icon, CycleSwitch],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (title(); as t) {
@@ -31,12 +33,17 @@ const TITLES: Record<string, string> = { entries: 'المصاريف', stats: 'ا
         }
       </div>
     }
+    @if (view() !== 'pending') {
+      <div class="cyc-row"><app-cycle-switch /></div>
+    }
 
     <router-outlet />
     <!-- room under the last item ("وصل الراتب" on the home screen) for the floating bar -->
     <div class="xbar-space" aria-hidden="true"></div>
 
-    <nav class="xbar" aria-label="التنقل في المصاريف">
+    <nav #bar class="xbar" aria-label="التنقل في المصاريف">
+      <!-- slides under the current icon (D-45) -->
+      <span class="xpill" aria-hidden="true"></span>
       <a class="xi" routerLink="/expenses/home" aria-label="الرئيسية" [attr.aria-current]="view() === 'home' ? 'page' : null">
         <app-icon name="home" [size]="24" />
       </a>
@@ -62,6 +69,8 @@ export class ExpensesLayout {
   private readonly toasts = inject(Toasts);
   private readonly router = inject(Router);
   private readonly status = inject(AppStatus);
+  private readonly injector = inject(Injector);
+  private readonly bar = viewChild<ElementRef<HTMLElement>>('bar');
 
   protected readonly view = signal(this.viewOf(this.router.url));
   protected readonly title = computed(() => TITLES[this.view()] ?? '');
@@ -76,7 +85,24 @@ export class ExpensesLayout {
   constructor() {
     const sub = this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe((e) => this.view.set(this.viewOf(e.urlAfterRedirects)));
-    inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+    // The pill under the current icon slides to the new one (transform only); none on "review"
+    effect(() => {
+      this.view();
+      afterNextRender(() => this.placePill(), { injector: this.injector });
+    });
+    // The + sheet and the "more" sheet load while the home screen rests, so the first tap opens
+    // them at once (D-45)
+    const warm = setTimeout(() => {
+      void import('./entry-sheet');
+      void import('./menu-sheets');
+    }, 1500);
+    inject(DestroyRef).onDestroy(() => clearTimeout(warm));
+    const onResize = () => this.placePill(true);
+    window.addEventListener('resize', onResize, { passive: true });
+    inject(DestroyRef).onDestroy(() => {
+      sub.unsubscribe();
+      window.removeEventListener('resize', onResize);
+    });
 
     // Load the open budget's accounts and categories, then the home data on every change
     effect(() => {
@@ -92,6 +118,20 @@ export class ExpensesLayout {
       this.store.accountId();
       void this.store.loadHome().catch((e: ApiError) => this.toasts.show(e.message));
     });
+  }
+
+  private placePill(still = false): void {
+    const bar = this.bar()?.nativeElement;
+    const pill = bar?.querySelector<HTMLElement>('.xpill');
+    if (!bar || !pill) return;
+    const at = bar.querySelector<HTMLElement>('.xi[aria-current="page"]');
+    // the first placement, and a resize, jump there; a change of tab slides
+    if (still || !pill.classList.contains('ready')) pill.style.transition = 'none';
+    if (at) pill.style.transform = `translateX(${at.offsetLeft}px)`;
+    pill.classList.toggle('off', !at);
+    void pill.offsetWidth;
+    pill.style.transition = '';
+    pill.classList.add('ready');
   }
 
   private viewOf(url: string): string {

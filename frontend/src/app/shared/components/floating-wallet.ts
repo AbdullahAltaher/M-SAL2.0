@@ -71,6 +71,11 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     .fw-body { animation: fwCatch 9s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
     .fw-coin { opacity: 0; animation: fwDrop 9s cubic-bezier(.45,0,.75,.4) infinite; transform-box: fill-box; transform-origin: center; }
     .fw-shadow { animation: fwShadow 8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    /* Behind the app's glass (the shell) it drifts twice and drops two coins, then rests where it
+       began: anything moving under a blurred card makes the iPhone blur it again on every frame (D-44) */
+    :host(.xwallet) .fw-float, :host(.xwallet) .fw-body, :host(.xwallet) .fw-coin, :host(.xwallet) .fw-shadow {
+      animation-iteration-count: 2; animation-fill-mode: forwards;
+    }
     @keyframes fwBob {
       0%, 100% { transform: translateY(0) rotate(-3deg); }
       50% { transform: translateY(-10px) rotate(2deg); }

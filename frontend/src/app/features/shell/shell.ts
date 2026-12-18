@@ -16,7 +16,6 @@ import { SheetHost } from '../../shared/sheet/sheet-host';
 import { Sheets } from '../../shared/sheet/sheets';
 import { ToastHost, Toasts } from '../../shared/toast/toast';
 import { LedgerStore } from '../budget/ledger-store';
-import { CycleSwitch } from '../expenses/cycle-switch';
 import { Gratitude } from '../gratitude/gratitude';
 import { GratitudeHost } from '../gratitude/gratitude-host';
 import { LockScreen } from '../lock/lock-screen';
@@ -26,13 +25,14 @@ import { LastTab } from './last-tab';
 
 /**
  * The signed-in frame: the glass background, the shared header, the sheet host and the toast
- * host. The header (DESIGN.md D-08, D-14) shows only the person's name, which
- * opens the people menu, the saved mark in the budget or the cycle in Expenses (D-18), and the
- * section switch (D-03), whose pill slides while the page slides with it (D-32, app.config.ts).
+ * host. The header (DESIGN.md D-08, D-14, D-45) is one short row: the person's name, which opens
+ * the people menu, the saved mark in the budget, and the section switch (D-03), whose pill slides
+ * while the page slides with it (D-32, app.config.ts). It slides away while reading down and
+ * comes back on the way up. The cycle (D-18) sits at the top of the Expenses pages.
  */
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, SheetHost, ToastHost, LockScreen, Icon, FloatingWallet, CycleSwitch, GratitudeHost],
+  imports: [RouterOutlet, SheetHost, ToastHost, LockScreen, Icon, FloatingWallet, GratitudeHost],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.html',
   host: { '(document:pointerdown)': 'outside($event)' },
@@ -60,7 +60,8 @@ export class Shell {
   /** Screens that only show data: home, the entries, stats and the budget (not review or admin) */
   private readonly calm = signal(false);
   protected readonly menuOpen = signal(false);
-  protected readonly shrunk = signal(false);
+  /** The header has slid away while reading down the page (D-45) */
+  protected readonly away = signal(false);
   protected readonly savedOn = signal(false);
   protected readonly io = inject(ImportExport);
   /** M-SAL's export banner (R-IO-01): until an export, or closed for this visit */
@@ -82,23 +83,41 @@ export class Shell {
     const sub = this.router.events.pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe((e) => this.applySection(e.urlAfterRedirects));
 
-    // The header shrinks after a little scrolling (M-SAL's topHeader.shrunk). While the page
-    // scrolls, the wallet behind the glass rests, so the iPhone only moves the page
+    // While the page scrolls, the wallet behind the glass rests, so the iPhone only moves the page.
+    // The marks go on the background only, so a scroll never restyles the whole page (D-44).
     const root = this.document.documentElement;
+    const bg = () => this.host.nativeElement.querySelector<HTMLElement>('.xbg');
     let still: ReturnType<typeof setTimeout> | null = null;
+    // The header slides away going down and comes back going up (D-45): moved by transform only,
+    // so the page under it is never laid out again. Small moves (a finger resting) change nothing.
+    let lastY = window.scrollY;
     const onScroll = () => {
-      this.shrunk.set(window.scrollY > 12);
-      root.classList.add('x-busy');
+      bg()?.classList.add('x-busy');
       if (still) clearTimeout(still);
-      still = setTimeout(() => root.classList.remove('x-busy'), 300);
+      still = setTimeout(() => bg()?.classList.remove('x-busy'), 300);
+      const y = Math.max(0, window.scrollY);
+      const dy = y - lastY;
+      if (y < 72) {
+        this.away.set(false);
+        lastY = y;
+      } else if (Math.abs(dy) >= 10) {
+        this.away.set(dy > 0 && !this.menuOpen());
+        lastY = y;
+      }
     };
     window.addEventListener('scroll', onScroll, { passive: true });
 
     // Under a sheet or a thanks card (both glass) the wallet rests too
     effect(() => root.classList.toggle('x-held', !!this.sheets.current() || !!this.gratitude.card()));
+    // The cards are frosted only where the wallet floats behind them (D-45, glass.css)
+    effect(() => root.classList.toggle('x-wallet', this.home()));
+    // The people menu opens with the header in view
+    effect(() => {
+      if (this.menuOpen()) this.away.set(false);
+    });
 
     // Nothing in the background moves while the app is not on screen
-    const onVisibility = () => this.document.documentElement.classList.toggle('x-paused', this.document.hidden);
+    const onVisibility = () => bg()?.classList.toggle('x-paused', this.document.hidden);
     this.document.addEventListener('visibilitychange', onVisibility);
 
     // "محفوظ" lights up briefly after each save
@@ -114,7 +133,7 @@ export class Shell {
       sub.unsubscribe();
       window.removeEventListener('scroll', onScroll);
       this.document.removeEventListener('visibilitychange', onVisibility);
-      root.classList.remove('x-paused', 'x-busy', 'x-held');
+      root.classList.remove('x-held', 'x-wallet');
       if (still) clearTimeout(still);
     });
   }
@@ -205,6 +224,7 @@ export class Shell {
     this.home.set(url.startsWith('/expenses/home'));
     this.calm.set(/^\/(budget|expenses\/(home|entries|stats))([/?#]|$)/.test(url));
     this.menuOpen.set(false);
+    this.away.set(false);
     if (url.startsWith('/budget') || expenses) LastTab.remember(expenses ? 'expenses' : 'budget');
   }
 }

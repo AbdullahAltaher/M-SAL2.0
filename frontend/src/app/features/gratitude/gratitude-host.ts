@@ -7,7 +7,7 @@ import { Gratitude } from './gratitude';
 /**
  * The cards of D-42: after adding, in the middle of a blurred screen (a tap anywhere closes it,
  * it goes by itself after a few seconds; "تراجع" stays sharp above it); for a new cycle, a full
- * card closed by "الحمد لله".
+ * card closed by "الحمد لله". Both fade out instead of vanishing in one frame (D-44).
  */
 @Component({
   selector: 'app-gratitude-host',
@@ -17,7 +17,7 @@ import { Gratitude } from './gratitude';
     @if (g.card(); as c) {
       @for (k of [c.key]; track k) {
         @if (c.kind === 'added') {
-          <div class="gr-float" (click)="g.close()">
+          <div class="gr-float" animate.leave="gr-out" (click)="g.close()">
             <button class="gr-card" type="button" aria-live="polite" aria-label="إغلاق" (click)="g.close()">
               <span class="gr-kind" dir="rtl"><span class="gr-star" aria-hidden="true">✦</span>{{ c.text.type }}</span>
               <span class="gr-text" [class.verse]="c.text.type === 'آية'" dir="rtl">{{ c.text.type === 'آية' ? '﴿' + c.text.text + '﴾' : c.text.text }}</span>
@@ -26,7 +26,7 @@ import { Gratitude } from './gratitude';
             </button>
           </div>
         } @else {
-          <div class="gr-back">
+          <div class="gr-back" animate.leave="gr-out">
             <div class="gr-sheet" role="dialog" aria-modal="true" aria-labelledby="gr-title">
               <div class="gr-wallet"><app-icon name="wallet" [size]="30" /></div>
               <h2 class="gr-title" id="gr-title" dir="rtl">وصل الراتب</h2>

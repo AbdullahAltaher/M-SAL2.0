@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { Api } from '../../core/api/api';
@@ -16,6 +16,9 @@ import { flyCoin } from './coin-flight';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 import { cleanMerchant } from './pending-label';
+
+/** The home page's fade in (glass.css "fade", .36s) and a breath after it, before the thanks card */
+const HOME_SETTLED_MS = 520;
 
 /** What a card asks its page to do. */
 export interface CardDone {
@@ -281,7 +284,7 @@ export class PendingCard {
       if (failed) return;
       this.gone.set(true);
       this.done.emit(result);
-    }, reduce ? 0 : 260);
+    }, reduce ? 0 : 200);
   }
 
   /** The time it arrived, in the user's time zone (rule 14). */
@@ -318,7 +321,8 @@ export class PendingCard {
             <app-pending-card [entry]="p" [categories]="categories()" [today]="today()" [showAccount]="multi()" (done)="onDone($event)" />
           }
         </div>
-      } @else {
+      } @else if (!reviewed()) {
+        <!-- only when the page opened with nothing to review: after the last card it goes home at once -->
         <div class="pc-empty">
           <p class="g-none" dir="rtl">لا توجد طلبات بانتظار المراجعة.</p>
           <button class="g-link" type="button" (click)="sheets.pasteSms()">الصق رسالة فاتت</button>
@@ -338,6 +342,10 @@ export class PendingView {
   private readonly router = inject(Router);
   private readonly session = inject(SessionStore);
   private readonly gratitude = inject(Gratitude);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  /** A card was approved or ignored on this visit: an empty list then goes home, not to "nothing to review" */
+  protected readonly reviewed = signal(false);
   /** Approved on this visit: the thanks card comes once, after the last request (D-42) */
   private approved: Entry[] = [];
 
@@ -380,15 +388,39 @@ export class PendingView {
    */
   protected onDone(done: CardDone): void {
     const card = this.list()?.find((p) => p.id === done.id);
+    this.closeGap();
     // The coin flies to the home tab, where the account card is (D-10), for this account
     if (done.kind === 'approve' && card?.accountId === this.store.accountId()) {
       flyCoin(done.from ?? null, document.querySelector('.xbar a.xi'));
     }
     const started = performance.now();
-    done.request.then((entry) => this.settled(done, entry, performance.now() - started), () => undefined);
+    done.request.then((entry) => this.settled(done, entry, performance.now() - started), () => {
+      // the card comes back by itself (PendingCard.leave): the cards under it make room again
+      this.closeGap();
+    });
+  }
+
+  /**
+   * The cards under one that goes (or comes back) slide to their new place, instead of jumping
+   * there in one frame (D-44). Transform only, so the phone does not lay the page out again.
+   */
+  private closeGap(): void {
+    const list = this.host.nativeElement.querySelector('.pc-list');
+    if (!list || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    const cards = [...list.children] as HTMLElement[];
+    const before = new Map(cards.map((c) => [c, c.getBoundingClientRect().top]));
+    afterNextRender(() => {
+      for (const c of cards) {
+        if (!c.isConnected || c.classList.contains('gone')) continue;
+        const dy = (before.get(c) ?? 0) - c.getBoundingClientRect().top;
+        if (Math.abs(dy) < 1) continue;
+        c.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.32,.72,0,1)' });
+      }
+    }, { injector: this.injector });
   }
 
   private settled(done: CardDone, entry: Entry | undefined, waited: number): void {
+    this.reviewed.set(true);
     const list = this.list() ?? [];
     const card = list.find((p) => p.id === done.id);
     const rest = list.filter((p) => p.id !== done.id);
@@ -412,10 +444,12 @@ export class PendingView {
     }
     if (!rest.length && this.approved.length) {
       const one = this.approved.length === 1 ? this.approved[0] : null;
-      this.gratitude.added(one ? 'أُضيف' : 'انتهت المراجعة', one?.amount ?? null, Math.max(0, AFTER_COIN_MS - waited));
+      // after the coin lands and the home page has faded in (D-44)
+      this.gratitude.added(one ? 'أُضيف' : 'انتهت المراجعة', one?.amount ?? null, Math.max(HOME_SETTLED_MS, AFTER_COIN_MS - waited));
       this.approved = [];
     }
-    // Back home with the last card gone, where the difference from the bank shows if there is one (B-24)
-    if (!rest.length) setTimeout(() => void this.router.navigateByUrl('/expenses/home'), entry ? 600 : 300);
+    // Back home at once with the last card gone (no "nothing to review" on the way), where the
+    // difference from the bank shows if there is one (B-24)
+    if (!rest.length) void this.router.navigateByUrl('/expenses/home');
   }
 }

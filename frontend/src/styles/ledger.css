@@ -29,11 +29,9 @@ header.top{
   -webkit-backdrop-filter:blur(14px);
   backdrop-filter:blur(14px);
   border-bottom:1px solid var(--border);
-  transition:padding .28s cubic-bezier(.23,1,.32,1);
 }
 .top-row{display:flex;align-items:center;gap:6px}
 .approx{color:var(--sec);font-weight:400}
-header.top.shrunk{padding-top:calc(7px + env(safe-area-inset-top));padding-bottom:9px}
 /* ================= inputs: quiet at rest, clear on focus ================= */
 .title-input,.name-input,.amount-input{
   background:none;border:none;border-bottom:1px solid transparent;border-radius:0;

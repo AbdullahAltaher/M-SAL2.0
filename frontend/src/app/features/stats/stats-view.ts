@@ -6,6 +6,7 @@ import { Day, Stats } from '../../core/api/models';
 import { chartNum, chartX, smoothPath, sliceVar } from '../../core/util/chart';
 import { dayHeading, parseDate } from '../../core/util/dates';
 import { AED, formatMoney } from '../../core/util/money';
+import { CountTo } from '../../shared/components/count-to';
 import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
 import { Toasts } from '../../shared/toast/toast';
@@ -32,7 +33,7 @@ export function categoryDays(days: Day[]): Day[] {
  */
 @Component({
   selector: 'app-stats-view',
-  imports: [MoneyView, Icon],
+  imports: [MoneyView, Icon, CountTo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './stats-view.html',
 })
