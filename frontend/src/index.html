@@ -56,34 +56,34 @@
       --navy: #040A1C; --blue: #2F6BFF; --blue-ink: #4D8DF0; --teal: #4FC7A8; --mint: #9BE7CB;
       position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: var(--navy);
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh;
-      padding-bottom: 10vh; transition: opacity .45s ease, transform .45s cubic-bezier(.4, 0, .2, 1);
+      padding-bottom: 10vh; transition: opacity .9s ease, transform .9s cubic-bezier(.4, 0, .2, 1);
     }
     #boot.out { opacity: 0; transform: scale(1.06); pointer-events: none; }
     #boot .w-glow { position: absolute; width: 110vmax; height: 110vmax; border-radius: 50%; opacity: 0;
-      animation: w-in .9s .03s ease-out forwards; }
+      animation: w-in 1.6s .05s ease-out forwards; }
     #boot .w-glow.b { left: -65vmax; bottom: -60vmax; background: radial-gradient(closest-side, rgba(47, 107, 255, .42), transparent 70%); }
     #boot .w-glow.g { right: -70vmax; bottom: -55vmax; background: radial-gradient(closest-side, rgba(79, 199, 168, .36), transparent 70%);
       animation-delay: .3s; }
     #boot .w-art { position: relative; width: min(66vw, 300px); height: auto; overflow: visible; }
     /* only the moving parts: the card groups keep their own rotate(angle x y) */
     #boot :is(.w-float, .w-tile, .w-green, .w-blue, .w-bar, .w-wallet, .w-strap, .w-btn, .w-sheen) { transform-box: fill-box; transform-origin: center; }
-    #boot .w-tile { opacity: 0; animation: w-pop .44s .08s cubic-bezier(.2, .9, .25, 1.2) forwards; }
-    #boot .w-sheen { transform: translateX(-260px) skewX(-18deg); animation: w-sheen .55s 1.1s cubic-bezier(.5, 0, .3, 1) forwards; }
-    #boot .w-green { opacity: 0; transform: translateY(70px); animation: w-out .39s .55s cubic-bezier(.2, .9, .25, 1.15) forwards; }
-    #boot .w-blue { opacity: 0; transform: translateY(80px); animation: w-out .41s .66s cubic-bezier(.2, .9, .25, 1.15) forwards; }
-    #boot .w-bar { transform-origin: bottom; transform: scaleY(0); animation: w-bar .25s cubic-bezier(.2, .9, .25, 1.2) forwards; }
-    #boot .w-bar.b1 { animation-delay: .91s; }
-    #boot .w-bar.b2 { animation-delay: .98s; }
-    #boot .w-bar.b3 { animation-delay: 1.05s; }
-    #boot .w-wallet { opacity: 0; transform: translateY(46px); animation: w-out .41s .3s cubic-bezier(.2, .9, .25, 1.12) forwards; }
-    #boot .w-strap { opacity: 0; transform: translateX(-34px); animation: w-strap .25s .96s cubic-bezier(.2, .9, .25, 1.2) forwards; }
-    #boot .w-btn { transform: scale(0); animation: w-click .22s 1.16s cubic-bezier(.2, .9, .25, 1.5) forwards; }
-    #boot .w-float { animation: w-float 3s 1.4s ease-in-out infinite alternate; }
+    #boot .w-tile { opacity: 0; animation: w-pop .8s .15s cubic-bezier(.2, .9, .25, 1.2) forwards; }
+    #boot .w-sheen { transform: translateX(-260px) skewX(-18deg); animation: w-sheen 1s 2s cubic-bezier(.5, 0, .3, 1) forwards; }
+    #boot .w-green { opacity: 0; transform: translateY(70px); animation: w-out .7s 1s cubic-bezier(.2, .9, .25, 1.15) forwards; }
+    #boot .w-blue { opacity: 0; transform: translateY(80px); animation: w-out .75s 1.2s cubic-bezier(.2, .9, .25, 1.15) forwards; }
+    #boot .w-bar { transform-origin: bottom; transform: scaleY(0); animation: w-bar .45s cubic-bezier(.2, .9, .25, 1.2) forwards; }
+    #boot .w-bar.b1 { animation-delay: 1.65s; }
+    #boot .w-bar.b2 { animation-delay: 1.78s; }
+    #boot .w-bar.b3 { animation-delay: 1.91s; }
+    #boot .w-wallet { opacity: 0; transform: translateY(46px); animation: w-out .75s .55s cubic-bezier(.2, .9, .25, 1.12) forwards; }
+    #boot .w-strap { opacity: 0; transform: translateX(-34px); animation: w-strap .45s 1.75s cubic-bezier(.2, .9, .25, 1.2) forwards; }
+    #boot .w-btn { transform: scale(0); animation: w-click .4s 2.1s cubic-bezier(.2, .9, .25, 1.5) forwards; }
+    #boot .w-float { animation: w-float 3s 2.4s ease-in-out infinite alternate; }
     #boot .w-name { margin: 0; font: 700 min(7.5vw, 32px) 'IBM Plex Sans Arabic', sans-serif; opacity: 0;
       background: linear-gradient(90deg, var(--teal), var(--blue-ink) 75%); -webkit-background-clip: text; background-clip: text; color: transparent;
-      animation: w-rise .35s 1.16s cubic-bezier(.2, .8, .2, 1) forwards; }
+      animation: w-rise .6s 2.1s cubic-bezier(.2, .8, .2, 1) forwards; }
     #boot .w-tags { display: flex; gap: 16px; font: 500 min(3.7vw, 15px) 'IBM Plex Sans Arabic', sans-serif; opacity: 0;
-      animation: w-rise .35s 1.27s cubic-bezier(.2, .8, .2, 1) forwards; }
+      animation: w-rise .6s 2.3s cubic-bezier(.2, .8, .2, 1) forwards; }
     #boot .w-tags span { display: inline-flex; align-items: center; gap: 7px; color: var(--mint); }
     #boot .w-tags span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
     #boot .w-tags .x { color: #8DB4FF; }

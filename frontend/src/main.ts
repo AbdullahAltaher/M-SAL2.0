@@ -5,17 +5,17 @@ import { isStandalone } from './app/core/pwa/device';
 
 /**
  * The animated start in index.html fades out once Angular is up. In the installed app it plays
- * to the end (about 1.6s from launch, then a 0.45s fade: it was 2.9s and 0.9s, D-45); in a
- * browser tab, or with "reduce motion", it waits for nothing.
+ * to the end (about 2.9s from launch, then a 0.9s fade); in a browser tab, or with "reduce
+ * motion", it waits for nothing. A faster one was tried and the owner wanted this pace (D-45).
  */
 function hideBoot(): void {
   const boot = document.getElementById('boot');
   if (!boot) return;
   const reduced = matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const minimum = isStandalone() && !reduced ? 1600 : 0;
+  const minimum = isStandalone() && !reduced ? 2900 : 0;
   setTimeout(() => {
     boot.classList.add('out');
-    setTimeout(() => boot.remove(), 500);
+    setTimeout(() => boot.remove(), 1000);
   }, Math.max(0, minimum - performance.now()));
 }
 
