@@ -49,7 +49,7 @@ describe('A copy without waiting (R-ENT-07, DESIGN.md D-46)', () => {
   it('is in today at once, and keeps its row when the server answers and the list reloads', async () => {
     const { key, done } = store.duplicate(old);
     expect(store.recent().map((e) => [e.id, e.entryDate])).toEqual([[key, '2026-11-11'], ['e1', '2026-11-05']]);
-    expect(store.withCopies(days, false).map((d) => [d.date, d.spent])).toEqual([['2026-11-11', '18.00'], ['2026-11-05', '18.00']]);
+    expect(store.shownDays(days, null).map((d) => [d.date, d.spent])).toEqual([['2026-11-11', '18.00'], ['2026-11-05', '18.00']]);
     expect(store.isCopying(key)).toBe(true);
 
     const made = { ...entry('e2', '2026-11-11'), cycleKey: 'cy1' };
@@ -60,22 +60,22 @@ describe('A copy without waiting (R-ENT-07, DESIGN.md D-46)', () => {
 
     // the server's list has it now: once, with the server's total
     const reloaded: Day[] = [{ date: '2026-11-11', spent: '18.00', extra: '0.00', entries: [made] }, ...days];
-    expect(store.withCopies(reloaded, false)).toEqual(reloaded);
+    expect(store.shownDays(reloaded, null)).toEqual(reloaded);
   });
 
   it('adds to a day already there, and shows in a filtered list only beside its original', () => {
     store.duplicate(old);
     const today: Day = { date: '2026-11-11', spent: '46.25', extra: '0.00', entries: [entry('e9', '2026-11-11', '46.25')] };
-    expect(store.withCopies([today, ...days], false)[0].spent).toBe('64.25');
-    expect(store.withCopies([today], true)).toEqual([today]);
-    expect(store.withCopies(days, true).length).toBe(2);
+    expect(store.shownDays([today, ...days], null)[0].spent).toBe('64.25');
+    expect(store.shownDays([today], () => true)).toEqual([today]);
+    expect(store.shownDays(days, () => true).length).toBe(2);
   });
 
   it('does not show in a closed cycle, where today is not', () => {
     store.home.set(home(false));
     store.duplicate(old);
     expect(store.recent()).toEqual([old]);
-    expect(store.withCopies(days, false)).toEqual(days);
+    expect(store.shownDays(days, null)).toEqual(days);
   });
 
   it('leaves the list again when the server refuses, with the reason', async () => {
@@ -104,7 +104,7 @@ describe('A copy without waiting (R-ENT-07, DESIGN.md D-46)', () => {
     store.home.set({ ...home(), recent: [made, old] });
     toasts.act();
     expect(store.recent()).toEqual([old]);
-    expect(store.withCopies([{ date: '2026-11-11', spent: '18.00', extra: '0.00', entries: [made] }, ...days], false)).toEqual(days);
+    expect(store.shownDays([{ date: '2026-11-11', spent: '18.00', extra: '0.00', entries: [made] }, ...days], null)).toEqual(days);
     await new Promise((r) => setTimeout(r));
     expect(purged).toEqual(['e2']);
   });

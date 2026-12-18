@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
-import { Day } from '../../core/api/models';
+import { Day, Entry } from '../../core/api/models';
 import { dayHeading } from '../../core/util/dates';
 import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
@@ -82,7 +82,10 @@ export class EntriesView {
   protected readonly loaded = signal(false);
   protected readonly today = computed(() => this.store.home()?.today ?? '');
 
-  protected readonly days = computed(() => this.store.withCopies(this.filtered() ?? this.all(), !!this.filtered()));
+  protected readonly days = computed(() => {
+    const filtered = this.filtered();
+    return this.store.shownDays(filtered ?? this.all(), filtered ? (e) => this.passes(e) : null);
+  });
   /** Hidden categories show only when used in this cycle or selected (S-21) */
   protected readonly chips = computed(() => {
     const used = new Set(this.all().flatMap((d) => d.entries.map((e) => e.categoryId)));
@@ -90,6 +93,8 @@ export class EntriesView {
   });
 
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** The account and cycle the list is of */
+  private listed = '';
 
   constructor() {
     glideRows();
@@ -101,6 +106,12 @@ export class EntriesView {
       if (!accountId || !key) return;
       void this.api.entries(accountId, key)
         .then((list) => {
+          // The same list again: rows that joined or left it slide (D-47)
+          if (this.listed === accountId + '|' + key && !this.filtered()) {
+            const entries = (days: Day[]) => days.flatMap((d) => d.entries);
+            this.store.glide(entries(this.days()), entries(this.store.shownDays(list.days, null)));
+          }
+          this.listed = accountId + '|' + key;
           this.all.set(list.days);
           this.loaded.set(true);
         })
@@ -127,6 +138,13 @@ export class EntriesView {
     this.query.set(value);
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => this.debounced.set(value), 300);
+  }
+
+  /** Near enough to the server's search, for an entry on its way back by "undo" */
+  private passes(e: Entry): boolean {
+    const q = this.debounced().trim().toLowerCase();
+    return (!this.cat() || e.categoryId === this.cat())
+      && (!q || e.name.toLowerCase().includes(q) || this.store.catOf(e.categoryId).name.toLowerCase().includes(q));
   }
 
   protected catName(): string {

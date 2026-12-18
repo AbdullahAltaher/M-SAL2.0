@@ -7,17 +7,22 @@ import { BudgetsStore } from '../../core/data/budgets-store';
 import { showBadge } from '../../core/pwa/app-badge';
 import { Toasts } from '../../shared/toast/toast';
 import { AFTER_COIN_MS, Gratitude } from '../gratitude/gratitude';
+import { daysWith, recentWith } from './day-lists';
 
 /** What a missing category shows as (R-CAT). */
 export const OTHER: Pick<Category, 'name' | 'emoji'> = { name: 'أخرى', emoji: '📦' };
 
-/** A copy on the screen from the moment the row is let go (D-46): its own row, and the one it is of */
-interface Copy {
-  of: string;
+/**
+ * An entry shown before the server's lists hold it: a copy from the moment its row is let go
+ * (D-46), with the entry it is of; or a deleted one brought back by "undo" (D-47), with the
+ * account and cycle it was deleted in.
+ */
+interface Extra {
   entry: Entry;
+  of?: string;
+  scope?: string | null;
 }
 const COPY_KEY = 'copy-';
-const addMoney = (a: string, b: string) => ((Math.round(Number(a) * 100) + Math.round(Number(b) * 100)) / 100).toFixed(2);
 
 /**
  * The Expenses section's state (M-SAL's X and viewModel): the open budget's accounts and
@@ -77,6 +82,9 @@ export class ExpensesStore {
     const accountId = this.accountId();
     if (!accountId) return;
     const home = await this.api.home(accountId, this.cycleKey());
+    // Rows that join or leave the list on screen slide, they do not jump (D-47)
+    const now = this.home();
+    if (now?.account.id === home.account.id && now.selected.key === home.selected.key) this.glide(this.recent(), this.recentOf(home));
     this.home.set(home);
     // The messages waiting for review stay on the app icon until reviewed (B-22)
     showBadge(home.pendingTotal ?? 0);
@@ -164,6 +172,11 @@ export class ExpensesStore {
 
   refresh(): void {
     this.dropSettled();
+    this.reload();
+  }
+
+  /** Fresh lists and figures, keeping what was just done here on the screen until they come */
+  private reload(): void {
     this.changed.update((n) => n + 1);
   }
 
@@ -172,24 +185,19 @@ export class ExpensesStore {
     this.refresh();
   }
 
-  /** A soft delete with "undo" (R-ENT-09). */
-  async remove(entry: Entry): Promise<void> {
-    await this.api.deleteEntry(entry.id);
-    this.refresh();
-    this.toasts.show(`حُذف «${entry.name || this.catOf(entry.categoryId).name}»`, {
-      action: { label: 'تراجع', run: () => void this.api.restoreEntry(entry.id).then(() => this.refresh()) },
-    });
-  }
-
-  /** Copies made here, shown in the lists until the server's lists hold them (D-46) */
-  private readonly copies = signal<Copy[]>([]);
+  /** Entries shown before the server's lists hold them */
+  private readonly extras = signal<Extra[]>([]);
+  /** Deleted or undone here: out of the lists at once, while the server does it */
+  private readonly hidden = signal<ReadonlySet<string>>(new Set());
+  /** Of those, the ones the server has done: the next lists are right without help */
+  private readonly done = new Set<string>();
   /** A copy's id from the server to the key its row was born with, so the row stays the same one */
   private readonly keys = new Map<string, string>();
   private copied = 0;
-  /** Copies undone here: out of the lists at once, while the server deletes them */
-  private readonly undone = signal<ReadonlySet<string>>(new Set());
-  /** Called just before a copy joins or leaves the lists, for the rows to slide (row-motion.ts) */
+  /** Called just before a row joins or leaves the lists, for the rows to slide (row-motion.ts) */
   readonly beforeShift = new Set<() => void>();
+  /** The keys of rows brought back by "undo": they slide in the way they left */
+  readonly cameBack = new Set<string>();
 
   /** What a list tracks an entry by */
   keyOf(id: string): string {
@@ -201,55 +209,104 @@ export class ExpensesStore {
     return id.startsWith(COPY_KEY);
   }
 
-  /** The copies belong to today, so they show in the cycle it is in */
-  private readonly shownCopies = computed(() => {
-    const home = this.home();
+  /** Copies belong to today, so they show in the cycle it is in; the others where they were deleted */
+  private extrasOf(home: Home | null): Extra[] {
     const cycle = home?.selected.cycle;
-    if (!home || !cycle?.isOpen || cycle.startDate > home.today) return [];
-    return this.copies().filter((c) => c.entry.accountId === home.account.id);
-  });
-
-  /** The last entries of the home screen, with the copies the server's list does not hold yet */
-  readonly recent = computed(() => {
-    const list = (this.home()?.recent ?? []).filter((e) => !this.undone().has(e.id));
-    const extra = this.shownCopies().map((c) => c.entry).filter((e) => !list.some((x) => x.id === e.id));
-    if (!extra.length) return list;
-    const at = list.findIndex((e) => e.entryDate <= extra[0].entryDate);
-    const before = at < 0 ? list.length : at;
-    // the server sends the last five
-    return [...list.slice(0, before), ...extra, ...list.slice(before)].slice(0, Math.max(5, list.length));
-  });
-
-  /** A cycle's days with those copies in today; in a filtered list, only copies of what it shows. */
-  withCopies(server: Day[], filtered: boolean): Day[] {
-    const days = this.undone().size ? server.map((d) => this.withoutUndone(d)).filter((d) => d.entries.length) : server;
-    const ids = new Set(days.flatMap((d) => d.entries.map((e) => e.id)));
-    const extra = this.shownCopies().filter((c) => !ids.has(c.entry.id) && (!filtered || ids.has(c.of))).map((c) => c.entry);
-    if (!extra.length) return days;
-    const date = extra[0].entryDate;
-    const at = days.findIndex((d) => d.date <= date);
-    const day = at >= 0 && days[at].date === date ? days[at] : { date, spent: '0', extra: '0', entries: [] };
-    const sum = (start: string, type: Entry['type']) => extra.filter((e) => e.type === type).reduce((t, e) => addMoney(t, e.amount), start);
-    const merged: Day = { date, spent: sum(day.spent, 'EXPENSE'), extra: sum(day.extra, 'INCOME'), entries: [...extra, ...day.entries] };
-    const before = at < 0 ? days.length : at;
-    return [...days.slice(0, before), merged, ...days.slice(day === days[at] ? before + 1 : before)];
+    if (!home) return [];
+    const hasToday = !!cycle?.isOpen && cycle.startDate <= home.today;
+    const scope = home.account.id + '|' + home.selected.key;
+    return this.extras().filter((x) => (x.of ? hasToday && x.entry.accountId === home.account.id : x.scope === scope));
   }
 
-  private withoutUndone(day: Day): Day {
-    const out = day.entries.filter((e) => this.undone().has(e.id));
-    if (!out.length) return day;
-    const less = (start: string, type: Entry['type']) => out.filter((e) => e.type === type).reduce((t, e) => addMoney(t, '-' + e.amount), start);
-    return { ...day, spent: less(day.spent, 'EXPENSE'), extra: less(day.extra, 'INCOME'), entries: day.entries.filter((e) => !out.includes(e)) };
+  private recentOf(home: Home | null): Entry[] {
+    return recentWith(home?.recent ?? [], this.extrasOf(home).map((x) => x.entry), this.hidden());
   }
 
-  private shift(change: (list: Copy[]) => Copy[]): void {
+  /** The last entries of the home screen, after what was just done here */
+  readonly recent = computed(() => this.recentOf(this.home()));
+
+  /**
+   * A cycle's days after what was just done here. In a filtered list, a copy shows only beside the
+   * entry it is of, and one brought back only if it passes the filter.
+   */
+  shownDays(server: Day[], filter: ((e: Entry) => boolean) | null): Day[] {
+    const held = filter ? new Set(server.flatMap((d) => d.entries.map((e) => e.id))) : null;
+    const extra = this.extrasOf(this.home()).filter((x) => !held || (x.of ? held.has(x.of) : filter!(x.entry)));
+    return daysWith(server, extra.map((x) => x.entry), this.hidden());
+  }
+
+  /** Lets the rows slide if the list about to show is not the one on screen */
+  glide(now: Entry[], next: Entry[]): void {
+    const keys = (list: Entry[]) => list.map((e) => this.keyOf(e.id)).join();
+    if (keys(now) !== keys(next)) this.beforeShift.forEach((run) => run());
+  }
+
+  private shift(change: () => void): void {
     this.beforeShift.forEach((run) => run());
-    this.copies.update(change);
+    change();
+  }
+
+  private hide(id: string): void {
+    this.hidden.update((ids) => new Set(ids).add(id));
+  }
+
+  private unhide(id: string): void {
+    this.done.delete(id);
+    this.hidden.update((ids) => new Set([...ids].filter((x) => x !== id)));
   }
 
   /** Any later change reloads the lists, and they are right without help */
   private dropSettled(): void {
-    if (this.copies().some((c) => !this.isCopying(c.entry.id))) this.copies.update((list) => list.filter((c) => this.isCopying(c.entry.id)));
+    if (this.extras().some((x) => !this.isCopying(x.entry.id))) this.extras.update((list) => list.filter((x) => this.isCopying(x.entry.id)));
+    if (this.done.size) {
+      this.hidden.update((ids) => new Set([...ids].filter((id) => !this.done.has(id))));
+      this.done.clear();
+    }
+  }
+
+  /**
+   * A soft delete with "undo" (R-ENT-09). The entry leaves the lists at once while the server
+   * deletes it, and "undo" brings it back at once (D-47). If deleting fails it comes back too, and
+   * the promise gives the reason.
+   */
+  async remove(entry: Entry): Promise<void> {
+    const id = entry.id;
+    const scope = this.statsScope();
+    let undone = false;
+    const comeBack = () => this.shift(() => {
+      this.cameBack.add(this.keyOf(id));
+      this.unhide(id);
+      this.extras.update((list) => [...list.filter((x) => x.entry.id !== id), { entry, scope }]);
+    });
+    this.shift(() => this.hide(id));
+    const request = this.api.deleteEntry(id);
+    const undo = async () => {
+      undone = true;
+      comeBack();
+      // Not deleted after all: it never left
+      if (!(await request.then(() => true, () => false))) return;
+      try {
+        const restored = await this.api.restoreEntry(id);
+        this.extras.update((list) => list.map((x) => (x.entry.id === id ? { ...x, entry: restored } : x)));
+      } catch (e) {
+        this.shift(() => this.hide(id));
+        this.done.add(id);
+        this.toasts.show((e as ApiError).message);
+      }
+      this.reload();
+    };
+    this.toasts.show(`حُذف «${entry.name || this.catOf(entry.categoryId).name}»`, { action: { label: 'تراجع', run: () => void undo() } });
+
+    try {
+      await request;
+    } catch (e) {
+      if (undone) return;
+      comeBack();
+      throw e;
+    }
+    if (undone) return;
+    this.done.add(id);
+    this.reload();
   }
 
   /**
@@ -260,30 +317,34 @@ export class ExpensesStore {
     const key = COPY_KEY + ++this.copied;
     const now = new Date().toISOString();
     const copy: Entry = { ...entry, id: key, entryDate: this.home()?.today ?? entry.entryDate, createdAt: now, updatedAt: now, version: 0 };
-    this.shift((list) => [{ of: entry.id, entry: copy }, ...list]);
+    this.shift(() => this.extras.update((list) => [{ of: entry.id, entry: copy }, ...list]));
     return { key, done: this.saveCopy(entry, key) };
   }
 
   private async saveCopy(entry: Entry, key: string): Promise<void> {
     const started = performance.now();
-    const leave = () => this.shift((list) => list.filter((c) => this.keyOf(c.entry.id) !== key));
     const request = this.api.duplicateEntry(entry.id);
     let saved: string | null = null;
     let undone = false;
-    const hide = (id: string) => this.undone.update((ids) => new Set(ids).add(id));
+    const leave = () => this.shift(() => {
+      this.extras.update((list) => list.filter((x) => this.keyOf(x.entry.id) !== key));
+      if (saved) this.hide(saved);
+    });
     const undo = async () => {
       undone = true;
       leave();
-      if (saved) hide(saved);
       this.gratitude.close();
       const made = await request.catch(() => null);
       if (!made) return;
-      hide(made.id);
-      await this.api.purgeEntry(made.id).catch((e: ApiError) => {
-        this.undone.update((ids) => new Set([...ids].filter((id) => id !== made.id)));
-        this.toasts.show(e.message);
-      });
-      this.refresh();
+      this.hide(made.id);
+      try {
+        await this.api.purgeEntry(made.id);
+        this.done.add(made.id);
+      } catch (e) {
+        this.unhide(made.id);
+        this.toasts.show((e as ApiError).message);
+      }
+      this.reload();
     };
     this.toasts.show('نُسخ بتاريخ اليوم: ', { money: entry.amount, action: { label: 'تراجع', run: () => void undo() } });
 
@@ -298,7 +359,7 @@ export class ExpensesStore {
     if (undone) return;
     saved = made.id;
     this.keys.set(made.id, key);
-    this.copies.update((list) => list.map((c) => (c.entry.id === key ? { ...c, entry: made } : c)));
+    this.extras.update((list) => list.map((x) => (x.entry.id === key ? { ...x, entry: made } : x)));
     this.goTo(made);
     // The thanks card waits until the copy has landed and been seen
     this.gratitude.added(made.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', made.amount,

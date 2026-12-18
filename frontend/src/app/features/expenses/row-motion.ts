@@ -12,8 +12,8 @@ const canAnimate = (el: Element) => typeof el.animate === 'function' && !still()
 const onScreen = (top: number, height: number) => top + height > -80 && top < window.innerHeight + 80;
 
 /**
- * The rows make room for a copy, and close up after it is undone, by sliding (D-46): called by a
- * view that lists entries. The old places are measured just before the list changes, and each row
+ * The rows make room for a copy, and close up after a delete or an undo, by sliding (D-46, D-47):
+ * called by a view that lists entries. The old places are measured just before the list changes, and each row
  * slides from there by transform only. A row already on its way goes on from where it is.
  */
 export function glideRows(): void {
@@ -28,7 +28,7 @@ export function glideRows(): void {
     afterNextRender(() => {
       for (const [el, was] of old) {
         if (!el.isConnected) {
-          if (el.matches('li.x-row') && onScreen(was.top, was.height)) fadeAway(root, el, was);
+          if (!el.dataset['swept'] && onScreen(was.top, was.height)) fadeAway(root, el, was);
           continue;
         }
         running.get(el)?.cancel();
@@ -37,7 +37,20 @@ export function glideRows(): void {
         if (Math.abs(dy) < 1 || !(onScreen(was.top, was.height) || onScreen(now.top, now.height))) continue;
         running.set(el, el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE }));
       }
+      root.querySelectorAll<HTMLElement>(MOVING).forEach((el) => {
+        if (!old.has(el)) arrive(el);
+      });
     }, { injector });
+  };
+  /** A row that was not there: back by "undo" it slides in the way it left, any other fades in */
+  const arrive = (el: HTMLElement) => {
+    const key = el.dataset['key'];
+    const at = el.getBoundingClientRect();
+    if (key && store.cameBack.delete(key)) {
+      el.querySelector('.x-front')?.animate([{ transform: `translateX(${at.width + 16}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE });
+    } else if (!key || !(store.isCopying(key) || el.classList.contains('fresh'))) {
+      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.23,1,.32,1)' });
+    }
   };
   store.beforeShift.add(beforeShift);
   inject(DestroyRef).onDestroy(() => store.beforeShift.delete(beforeShift));
@@ -54,12 +67,36 @@ function layer(near: Element, at: DOMRect): HTMLElement {
   return el;
 }
 
-/** A row that left the list (the fifth on the home screen, or an undone copy) fades where it was */
+/** A row that left the list (the fifth on the home screen, an undone copy), or a day's heading, fades where it was */
 function fadeAway(near: Element, row: HTMLElement, at: DOMRect): void {
   const ghost = layer(near, at);
   ghost.appendChild(row.querySelector('.x-front')?.cloneNode(true) ?? row.cloneNode(true));
   ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 200, easing: 'ease-out', fill: 'forwards' })
     .finished.catch(() => undefined).finally(() => ghost.remove());
+}
+
+/**
+ * Sweeps a deleted row off the way it was dragged (D-47). Call it before the list changes: what is
+ * seen is a picture of the row over the list, its card leaving to the right while the red under it
+ * closes at the pace of the rows coming up.
+ */
+export function sweepAway(row: HTMLElement, front: HTMLElement): void {
+  if (!canAnimate(row)) return;
+  row.dataset['swept'] = '1';
+  const at = row.getBoundingClientRect();
+  const x = new DOMMatrix(getComputedStyle(front).transform).m41;
+  const ghost = layer(row, at);
+  const bar = row.cloneNode(true) as HTMLElement;
+  bar.classList.remove('dragging', 'fresh', 'landed');
+  bar.classList.add('armed');
+  bar.dataset['swipe'] = 'del';
+  delete bar.dataset['key'];
+  ghost.appendChild(bar);
+  bar.querySelector<HTMLElement>('.x-front')?.animate(
+    [{ transform: `translateX(${x}px)` }, { transform: `translateX(${at.width + 16}px)` }],
+    { duration: 300, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' });
+  bar.animate([{ clipPath: 'inset(0 0 0 0 round 18px)' }, { clipPath: 'inset(0 0 100% 0 round 18px)' }],
+    { duration: GLIDE_MS, easing: GLIDE_EASE, fill: 'forwards' }).finished.catch(() => undefined).finally(() => ghost.remove());
 }
 
 /**

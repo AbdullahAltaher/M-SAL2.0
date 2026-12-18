@@ -61,7 +61,7 @@ export class HomeView {
     const date = this.store.day();
     const today = this.home()?.today;
     if (!date || date === today) return null;
-    const day = this.dayList().find((d) => d.date === date);
+    const day = this.store.shownDays(this.dayList(), null).find((d) => d.date === date);
     const entries = day?.entries ?? [];
     return {
       date,
