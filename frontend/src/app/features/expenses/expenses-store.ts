@@ -1,14 +1,23 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { Api } from '../../core/api/api';
-import { Account, Category, Entry, Home, Stats } from '../../core/api/models';
+import { ApiError } from '../../core/api/api-error';
+import { Account, Category, Day, Entry, Home, Stats } from '../../core/api/models';
 import { BudgetsStore } from '../../core/data/budgets-store';
 import { showBadge } from '../../core/pwa/app-badge';
 import { Toasts } from '../../shared/toast/toast';
-import { Gratitude } from '../gratitude/gratitude';
+import { AFTER_COIN_MS, Gratitude } from '../gratitude/gratitude';
 
 /** What a missing category shows as (R-CAT). */
 export const OTHER: Pick<Category, 'name' | 'emoji'> = { name: 'أخرى', emoji: '📦' };
+
+/** A copy on the screen from the moment the row is let go (D-46): its own row, and the one it is of */
+interface Copy {
+  of: string;
+  entry: Entry;
+}
+const COPY_KEY = 'copy-';
+const addMoney = (a: string, b: string) => ((Math.round(Number(a) * 100) + Math.round(Number(b) * 100)) / 100).toFixed(2);
 
 /**
  * The Expenses section's state (M-SAL's X and viewModel): the open budget's accounts and
@@ -110,6 +119,7 @@ export class ExpensesStore {
   readonly day = signal<string | null>(null);
 
   setCycle(key: string): void {
+    this.dropSettled();
     this.cycleKey.set(key);
     this.day.set(null);
     this.changed.update((n) => n + 1);
@@ -118,6 +128,7 @@ export class ExpensesStore {
   /** Switches account and remembers it on the budget (M-SAL's switchAccount). */
   async switchAccount(id: string): Promise<void> {
     if (id === this.accountId()) return;
+    this.dropSettled();
     this.accountId.set(id);
     this.cycleKey.set('latest');
     this.day.set(null);
@@ -130,6 +141,11 @@ export class ExpensesStore {
 
   /** After a save: show the entry's account and cycle (M-SAL's jumpTo). */
   jumpTo(entry: Entry): void {
+    this.dropSettled();
+    this.goTo(entry);
+  }
+
+  private goTo(entry: Entry): void {
     const account = this.accounts().find((a) => a.id === entry.accountId);
     if (account && !account.isArchived && account.id !== this.accountId()) void this.switchAccount(account.id);
     if (entry.cycleKey) this.cycleKey.set(entry.cycleKey);
@@ -147,6 +163,7 @@ export class ExpensesStore {
   }
 
   refresh(): void {
+    this.dropSettled();
     this.changed.update((n) => n + 1);
   }
 
@@ -164,14 +181,127 @@ export class ExpensesStore {
     });
   }
 
-  /** A copy dated today, with "undo" (R-ENT-07). */
-  async duplicate(entry: Entry): Promise<void> {
-    const copy = await this.api.duplicateEntry(entry.id);
-    this.jumpTo(copy);
-    this.gratitude.added(copy.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', copy.amount, 250);
-    this.toasts.show('نُسخ بتاريخ اليوم: ', {
-      money: copy.amount,
-      action: { label: 'تراجع', run: () => void this.api.purgeEntry(copy.id).then(() => this.refresh()) },
-    });
+  /** Copies made here, shown in the lists until the server's lists hold them (D-46) */
+  private readonly copies = signal<Copy[]>([]);
+  /** A copy's id from the server to the key its row was born with, so the row stays the same one */
+  private readonly keys = new Map<string, string>();
+  private copied = 0;
+  /** Copies undone here: out of the lists at once, while the server deletes them */
+  private readonly undone = signal<ReadonlySet<string>>(new Set());
+  /** Called just before a copy joins or leaves the lists, for the rows to slide (row-motion.ts) */
+  readonly beforeShift = new Set<() => void>();
+
+  /** What a list tracks an entry by */
+  keyOf(id: string): string {
+    return this.keys.get(id) ?? id;
+  }
+
+  /** A copy the server has not answered yet: it cannot be opened or dragged */
+  isCopying(id: string): boolean {
+    return id.startsWith(COPY_KEY);
+  }
+
+  /** The copies belong to today, so they show in the cycle it is in */
+  private readonly shownCopies = computed(() => {
+    const home = this.home();
+    const cycle = home?.selected.cycle;
+    if (!home || !cycle?.isOpen || cycle.startDate > home.today) return [];
+    return this.copies().filter((c) => c.entry.accountId === home.account.id);
+  });
+
+  /** The last entries of the home screen, with the copies the server's list does not hold yet */
+  readonly recent = computed(() => {
+    const list = (this.home()?.recent ?? []).filter((e) => !this.undone().has(e.id));
+    const extra = this.shownCopies().map((c) => c.entry).filter((e) => !list.some((x) => x.id === e.id));
+    if (!extra.length) return list;
+    const at = list.findIndex((e) => e.entryDate <= extra[0].entryDate);
+    const before = at < 0 ? list.length : at;
+    // the server sends the last five
+    return [...list.slice(0, before), ...extra, ...list.slice(before)].slice(0, Math.max(5, list.length));
+  });
+
+  /** A cycle's days with those copies in today; in a filtered list, only copies of what it shows. */
+  withCopies(server: Day[], filtered: boolean): Day[] {
+    const days = this.undone().size ? server.map((d) => this.withoutUndone(d)).filter((d) => d.entries.length) : server;
+    const ids = new Set(days.flatMap((d) => d.entries.map((e) => e.id)));
+    const extra = this.shownCopies().filter((c) => !ids.has(c.entry.id) && (!filtered || ids.has(c.of))).map((c) => c.entry);
+    if (!extra.length) return days;
+    const date = extra[0].entryDate;
+    const at = days.findIndex((d) => d.date <= date);
+    const day = at >= 0 && days[at].date === date ? days[at] : { date, spent: '0', extra: '0', entries: [] };
+    const sum = (start: string, type: Entry['type']) => extra.filter((e) => e.type === type).reduce((t, e) => addMoney(t, e.amount), start);
+    const merged: Day = { date, spent: sum(day.spent, 'EXPENSE'), extra: sum(day.extra, 'INCOME'), entries: [...extra, ...day.entries] };
+    const before = at < 0 ? days.length : at;
+    return [...days.slice(0, before), merged, ...days.slice(day === days[at] ? before + 1 : before)];
+  }
+
+  private withoutUndone(day: Day): Day {
+    const out = day.entries.filter((e) => this.undone().has(e.id));
+    if (!out.length) return day;
+    const less = (start: string, type: Entry['type']) => out.filter((e) => e.type === type).reduce((t, e) => addMoney(t, '-' + e.amount), start);
+    return { ...day, spent: less(day.spent, 'EXPENSE'), extra: less(day.extra, 'INCOME'), entries: day.entries.filter((e) => !out.includes(e)) };
+  }
+
+  private shift(change: (list: Copy[]) => Copy[]): void {
+    this.beforeShift.forEach((run) => run());
+    this.copies.update(change);
+  }
+
+  /** Any later change reloads the lists, and they are right without help */
+  private dropSettled(): void {
+    if (this.copies().some((c) => !this.isCopying(c.entry.id))) this.copies.update((list) => list.filter((c) => this.isCopying(c.entry.id)));
+  }
+
+  /**
+   * A copy dated today, with "undo" (R-ENT-07). It is in the list at once, under the returned key,
+   * while the server saves it (D-46); if that fails it leaves again, and `done` gives the reason.
+   */
+  duplicate(entry: Entry): { key: string; done: Promise<void> } {
+    const key = COPY_KEY + ++this.copied;
+    const now = new Date().toISOString();
+    const copy: Entry = { ...entry, id: key, entryDate: this.home()?.today ?? entry.entryDate, createdAt: now, updatedAt: now, version: 0 };
+    this.shift((list) => [{ of: entry.id, entry: copy }, ...list]);
+    return { key, done: this.saveCopy(entry, key) };
+  }
+
+  private async saveCopy(entry: Entry, key: string): Promise<void> {
+    const started = performance.now();
+    const leave = () => this.shift((list) => list.filter((c) => this.keyOf(c.entry.id) !== key));
+    const request = this.api.duplicateEntry(entry.id);
+    let saved: string | null = null;
+    let undone = false;
+    const hide = (id: string) => this.undone.update((ids) => new Set(ids).add(id));
+    const undo = async () => {
+      undone = true;
+      leave();
+      if (saved) hide(saved);
+      this.gratitude.close();
+      const made = await request.catch(() => null);
+      if (!made) return;
+      hide(made.id);
+      await this.api.purgeEntry(made.id).catch((e: ApiError) => {
+        this.undone.update((ids) => new Set([...ids].filter((id) => id !== made.id)));
+        this.toasts.show(e.message);
+      });
+      this.refresh();
+    };
+    this.toasts.show('نُسخ بتاريخ اليوم: ', { money: entry.amount, action: { label: 'تراجع', run: () => void undo() } });
+
+    let made: Entry;
+    try {
+      made = await request;
+    } catch (e) {
+      if (undone) return;
+      leave();
+      throw e;
+    }
+    if (undone) return;
+    saved = made.id;
+    this.keys.set(made.id, key);
+    this.copies.update((list) => list.map((c) => (c.entry.id === key ? { ...c, entry: made } : c)));
+    this.goTo(made);
+    // The thanks card waits until the copy has landed and been seen
+    this.gratitude.added(made.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', made.amount,
+      Math.max(300, AFTER_COIN_MS + 250 - (performance.now() - started)));
   }
 }

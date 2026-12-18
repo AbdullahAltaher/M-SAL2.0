@@ -1,0 +1,105 @@
+import { DestroyRef, ElementRef, Injector, afterNextRender, inject } from '@angular/core';
+
+import { ExpensesStore } from './expenses-store';
+
+/** What moves when a row joins or leaves a list: the rows, the days' headings, and what is under them */
+const MOVING = 'li.x-row, .x-dayhead, .g-salary';
+const GLIDE_MS = 460;
+const GLIDE_EASE = 'cubic-bezier(.32,.72,0,1)';
+
+const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canAnimate = (el: Element) => typeof el.animate === 'function' && !still();
+const onScreen = (top: number, height: number) => top + height > -80 && top < window.innerHeight + 80;
+
+/**
+ * The rows make room for a copy, and close up after it is undone, by sliding (D-46): called by a
+ * view that lists entries. The old places are measured just before the list changes, and each row
+ * slides from there by transform only. A row already on its way goes on from where it is.
+ */
+export function glideRows(): void {
+  const root = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  const store = inject(ExpensesStore);
+  const injector = inject(Injector);
+  const running = new WeakMap<Element, Animation>();
+
+  const beforeShift = () => {
+    if (!canAnimate(root)) return;
+    const old = new Map([...root.querySelectorAll<HTMLElement>(MOVING)].map((el) => [el, el.getBoundingClientRect()]));
+    afterNextRender(() => {
+      for (const [el, was] of old) {
+        if (!el.isConnected) {
+          if (el.matches('li.x-row') && onScreen(was.top, was.height)) fadeAway(root, el, was);
+          continue;
+        }
+        running.get(el)?.cancel();
+        const now = el.getBoundingClientRect();
+        const dy = was.top - now.top;
+        if (Math.abs(dy) < 1 || !(onScreen(was.top, was.height) || onScreen(now.top, now.height))) continue;
+        running.set(el, el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE }));
+      }
+    }, { injector });
+  };
+  store.beforeShift.add(beforeShift);
+  inject(DestroyRef).onDestroy(() => store.beforeShift.delete(beforeShift));
+}
+
+/** A layer over the rows and under the header and the bottom bar, at a place on the screen */
+function layer(near: Element, at: DOMRect): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'x-ghost';
+  el.setAttribute('aria-hidden', 'true');
+  el.inert = true;
+  el.style.cssText = `left:${at.left}px;top:${at.top}px;width:${at.width}px;height:${at.height}px`;
+  (near.closest('.view') ?? document.body).appendChild(el);
+  return el;
+}
+
+/** A row that left the list (the fifth on the home screen, or an undone copy) fades where it was */
+function fadeAway(near: Element, row: HTMLElement, at: DOMRect): void {
+  const ghost = layer(near, at);
+  ghost.appendChild(row.querySelector('.x-front')?.cloneNode(true) ?? row.cloneNode(true));
+  ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 200, easing: 'ease-out', fill: 'forwards' })
+    .finished.catch(() => undefined).finally(() => ghost.remove());
+}
+
+/**
+ * Peels a copy off a row at the place the finger left it (D-46). Call it before the list changes,
+ * and the returned function with the copy's key right after: once the new row is in the list, the
+ * copy flies to it in a soft curve, a little raised, and becomes it. With the new row out of sight
+ * (the page is scrolled, or another cycle is on screen), it rises and fades instead.
+ */
+export function peelCopy(front: HTMLElement, injector: Injector): (key: string) => void {
+  if (!canAnimate(front)) return () => undefined;
+  const from = front.getBoundingClientRect();
+  const near = front.closest('.view') ?? document.body;
+  const ghost = layer(front, from);
+  const card = front.cloneNode(true) as HTMLElement;
+  card.style.transform = 'none';
+  ghost.appendChild(card);
+
+  return (key) => afterNextRender(() => {
+    const row = near.querySelector<HTMLElement>(`li.x-row[data-key="${key}"]`);
+    const to = row?.getBoundingClientRect();
+    const roof = document.querySelector('header.top')?.getBoundingClientRect().bottom ?? 0;
+    const done = () => ghost.remove();
+    if (!row || !to || to.bottom < Math.max(0, roof) || to.top > window.innerHeight) {
+      ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-64px) scale(.96)' }],
+        { duration: 340, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' }).finished.catch(() => undefined).finally(done);
+      return;
+    }
+    const dy = to.top - from.top;
+    const duration = Math.min(620, 440 + Math.abs(dy) * 0.35);
+    // Sideways settles first and the climb takes longer: together a curve, not a straight line
+    ghost.animate([{ transform: 'none' }, { transform: `translateY(${dy}px)` }], { duration, easing: 'cubic-bezier(.45,.05,.15,1)', fill: 'forwards' });
+    card.animate([{ translate: '0 0' }, { translate: `${to.left - from.left}px 0` }],
+      { duration: duration * 0.8, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' });
+    card.animate([{ scale: '1' }, { scale: '1.035', offset: 0.35 }, { scale: '1' }], { duration, easing: 'ease-in-out' });
+    // the copy turns into the real row (its day now says "اليوم"), which answers with a soft glow
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { delay: duration - 60, duration: 140, fill: 'forwards' })
+      .finished.catch(() => undefined).finally(done);
+    row.animate([{ opacity: 0 }, { opacity: 0 }], { duration: duration - 60 });
+    row.classList.add('landed');
+    row.style.setProperty('--land', duration - 80 + 'ms');
+    setTimeout(() => row.classList.remove('landed'), duration + 800);
+  }, { injector });
+}

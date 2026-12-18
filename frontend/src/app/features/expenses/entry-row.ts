@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, computed, inject, input, signal, viewChild } from '@angular/core';
 
 import { ApiError } from '../../core/api/api-error';
 import { Entry } from '../../core/api/models';
@@ -9,9 +9,17 @@ import { MoneyView } from '../../shared/components/money';
 import { Toasts } from '../../shared/toast/toast';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
+import { peelCopy } from './row-motion';
 
 /** How far a row is dragged before letting go deletes or copies it */
 const ARM = 96;
+/** A drag starts after this much, and the row follows from there, without jumping it */
+const SLOP = 8;
+/** A quick flick copies from here already: a copy is harmless, and has "undo" (D-46) */
+const FLICK = 44;
+const FLICK_SPEED = 0.5;
+/** The row's way back (.x-front's transition in glass.css) */
+const BACK_MS = 340;
 
 /**
  * One entry as a clean row (DESIGN.md D-21): the category's emoji on its colour, the description
@@ -27,6 +35,7 @@ const ARM = 96;
   host: {
     class: 'x-row',
     '[class.fresh]': 'store.fresh() === entry().id',
+    '[attr.data-key]': 'store.keyOf(entry().id)',
     '[class.dragging]': 'dragging()',
     '[attr.data-swipe]': 'side()',
     '[class.armed]': 'armed()',
@@ -38,7 +47,7 @@ const ARM = 96;
   template: `
     <div class="x-act del" aria-hidden="true"><app-icon name="trash" [size]="20" /><span>حذف</span></div>
     <div class="x-act copy" aria-hidden="true"><app-icon name="copy" [size]="20" /><span>نسخ لليوم</span></div>
-    <button class="x-front" type="button" [style.transform]="offset() ? 'translateX(' + offset() + 'px)' : null"
+    <button #front class="x-front" type="button" [style.transform]="offset() ? 'translateX(' + offset() + 'px)' : null"
             [attr.aria-label]="'تعديل ' + name()" (click)="open()">
       <span class="x-tile" aria-hidden="true" [style.--c]="color()">{{ cat().emoji }}</span>
       <span class="x-main">
@@ -48,7 +57,7 @@ const ARM = 96;
       <span class="x-amt" [class.inc]="income()">@if (income()) {+}<app-money [value]="entry().amount" /></span>
     </button>
     <span class="x-vh">
-      <button type="button" (click)="store.duplicate(entry())">{{ 'نسخ ' + name() + ' بتاريخ اليوم' }}</button>
+      <button type="button" (click)="copy()">{{ 'نسخ ' + name() + ' بتاريخ اليوم' }}</button>
       <button type="button" (click)="store.remove(entry())">{{ 'حذف ' + name() }}</button>
     </span>
   `,
@@ -57,6 +66,8 @@ export class EntryRow {
   protected readonly store = inject(ExpensesStore);
   protected readonly sheets = inject(EntrySheets);
   private readonly toasts = inject(Toasts);
+  private readonly injector = inject(Injector);
+  private readonly front = viewChild.required<ElementRef<HTMLElement>>('front');
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   readonly entry = input.required<Entry>();
@@ -80,23 +91,29 @@ export class EntryRow {
 
   protected readonly offset = signal(0);
   protected readonly dragging = signal(false);
-  protected readonly side = computed(() => (this.offset() > 0 ? 'del' : this.offset() < 0 ? 'copy' : null));
+  /** What is under the row stays until it is back in its place */
+  private readonly held = signal<'del' | 'copy' | null>(null);
+  protected readonly side = computed(() => (this.offset() > 0 ? 'del' : this.offset() < 0 ? 'copy' : this.held()));
   protected readonly armed = computed(() => Math.abs(this.offset()) >= ARM);
 
   private start: { x: number; y: number; id: number } | null = null;
   private axis: 'x' | 'y' | null = null;
   private swiped = false;
+  private backTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The finger's last places, for its speed at the end */
+  private trail: { x: number; t: number }[] = [];
 
   protected open(): void {
-    if (this.swiped) return;
+    if (this.swiped || this.store.isCopying(this.entry().id)) return;
     void this.sheets.edit(this.entry());
   }
 
   protected down(e: PointerEvent): void {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.pointerType === 'mouse' && e.button !== 0) || this.store.isCopying(this.entry().id)) return;
     this.start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     this.axis = null;
     this.swiped = false;
+    this.trail = [];
   }
 
   protected move(e: PointerEvent): void {
@@ -104,11 +121,12 @@ export class EntryRow {
     const dx = e.clientX - this.start.x;
     const dy = e.clientY - this.start.y;
     if (!this.axis) {
-      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+      if (Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy)) {
         this.axis = 'x';
+        this.letGoOfBack();
         this.dragging.set(true);
         this.host.setPointerCapture(e.pointerId);
-      } else if (Math.abs(dy) > 8) {
+      } else if (Math.abs(dy) > SLOP) {
         this.axis = 'y';
         this.start = null;
         return;
@@ -116,8 +134,10 @@ export class EntryRow {
     }
     if (this.axis !== 'x') return;
     // past the arming point it follows the finger more slowly
-    const far = Math.abs(dx) > ARM ? Math.sign(dx) * (ARM + (Math.abs(dx) - ARM) * 0.35) : dx;
-    this.offset.set(Math.round(far));
+    const way = Math.max(0, Math.abs(dx) - SLOP);
+    this.offset.set(Math.sign(dx) * (way > ARM ? ARM + (way - ARM) * 0.35 : way));
+    const t = performance.now();
+    this.trail = [...this.trail.filter((p) => t - p.t < 80), { x: e.clientX, t }];
   }
 
   protected up(): void {
@@ -128,6 +148,7 @@ export class EntryRow {
     this.swiped = true;
     const side = this.side();
     const armed = this.armed();
+    const flicked = side === 'copy' && Math.abs(this.offset()) >= FLICK && this.speed() <= -FLICK_SPEED;
     this.dragging.set(false);
     this.start = null;
     this.axis = null;
@@ -143,11 +164,39 @@ export class EntryRow {
         });
       }, 180);
     } else {
-      this.offset.set(0);
-      if (armed && side === 'copy') this.store.duplicate(this.entry()).catch((err: ApiError) => this.toasts.show(err.message));
+      if (side === 'copy' && (armed || flicked)) this.copy();
+      this.goBack(side);
     }
     // the click that follows a drag is not a tap
     setTimeout(() => (this.swiped = false), 50);
+  }
+
+  /** A copy peels off where the finger left the row and flies to today, without waiting (D-46) */
+  protected copy(): void {
+    const fly = peelCopy(this.front().nativeElement, this.injector);
+    const { key, done } = this.store.duplicate(this.entry());
+    fly(key);
+    done.catch((err: ApiError) => this.toasts.show(err.message));
+  }
+
+  /** Pixels a millisecond over the drag's last moment, negative toward the left; 0 after a pause */
+  private speed(): number {
+    const now = performance.now();
+    const from = this.trail.find((p) => now - p.t < 80);
+    const to = this.trail.at(-1);
+    return from && to && to.t > from.t ? (to.x - from.x) / (to.t - from.t) : 0;
+  }
+
+  private goBack(side: 'del' | 'copy' | null): void {
+    this.letGoOfBack();
+    this.held.set(side);
+    this.offset.set(0);
+    this.backTimer = setTimeout(() => this.held.set(null), BACK_MS);
+  }
+
+  private letGoOfBack(): void {
+    if (this.backTimer) clearTimeout(this.backTimer);
+    this.held.set(null);
   }
 
   /**
@@ -179,6 +228,6 @@ export class EntryRow {
     this.start = null;
     this.axis = null;
     this.dragging.set(false);
-    this.offset.set(0);
+    this.goBack(this.side());
   }
 }

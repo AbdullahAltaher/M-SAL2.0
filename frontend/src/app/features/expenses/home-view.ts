@@ -18,6 +18,7 @@ import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 import { PACE_SAYS, PaceRings, daysLeftLabel, pace, salarySoon } from './pace-rings';
 import { pendingLabel } from './pending-label';
+import { glideRows } from './row-motion';
 
 /**
  * S-20: the Expenses home (M-SAL's renderHome, R-CYC-04 to R-CYC-06), as the owner uses it
@@ -73,6 +74,7 @@ export class HomeView {
   });
 
   constructor() {
+    glideRows();
     effect(() => {
       this.store.changed();
       const want = this.daysOpen() || !!this.store.day();

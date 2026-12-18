@@ -158,7 +158,7 @@
       <div class="x-dayhead"><h2 class="x-dayname" dir="rtl">مصاريف يوم {{ v.label }}</h2></div>
       @if (v.entries.length) {
         <ul class="x-rows">
-          @for (e of v.entries; track e.id) {
+          @for (e of v.entries; track store.keyOf(e.id)) {
             <li app-entry-row [entry]="e" [today]="h.today"></li>
           }
         </ul>
@@ -170,13 +170,13 @@
     <section class="x-day" aria-label="آخر المصاريف">
       <div class="x-dayhead">
         <h2 class="x-dayname" dir="rtl">آخر المصاريف</h2>
-        @if (h.recent.length) {
+        @if (store.recent().length) {
           <a class="g-link" routerLink="/expenses/entries">عرض الكل</a>
         }
       </div>
-      @if (h.recent.length) {
+      @if (store.recent().length) {
         <ul class="x-rows">
-          @for (e of h.recent; track e.id) {
+          @for (e of store.recent(); track store.keyOf(e.id)) {
             <li app-entry-row [entry]="e" [showDate]="true" [today]="h.today"></li>
           }
         </ul>

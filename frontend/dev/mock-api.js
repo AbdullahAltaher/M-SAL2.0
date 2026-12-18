@@ -157,6 +157,14 @@ const routes = [
     mock.entries = mock.entries.filter((x) => x.id !== m[1]);
     return [undefined, 204];
   }],
+  ['POST', /^\/entries\/(\w+)\/duplicate$/, (url, data, m) => {
+    const of = mock.entries.find((x) => x.id === m[1]);
+    if (!of || mock.failNext) { mock.failNext = false; return [{ code: 'SYS-E001', message: 'صار خطأ، حاول مرة ثانية.', details: [] }, 500]; }
+    const e = { ...entry('e' + Date.now(), of.amount, of.name, of.categoryId, TODAY, of.type), cycleKey: 'cy1' };
+    mock.entries = [e, ...mock.entries];
+    return [e, 201];
+  }],
+  ['DELETE', /^\/entries\/(\w+)\/permanent$/, (url, data, m) => { mock.entries = mock.entries.filter((x) => x.id !== m[1]); return [undefined, 204]; }],
   ['POST', /^\/entries\/(\w+)\/restore$/, (url, data, m) => {
     const e = (mock.trash ?? []).find((x) => x.id === m[1]);
     if (e) mock.entries = [...mock.entries, e].sort((a, b) => b.entryDate.localeCompare(a.entryDate));
@@ -220,7 +228,7 @@ window.fetch = async (input, init) => {
   if (!body && typeof input !== 'string') body = await input.clone().text().catch(() => '');
   const data = body ? JSON.parse(body) : null;
   if (method !== 'GET') mock.last = { method, path, data };
-  await new Promise((r) => setTimeout(r, 80));
+  await new Promise((r) => setTimeout(r, mock.delay ?? 80)); // window.__mock.delay = 400 feels like the real server
   for (const [m, pattern, handle] of routes) {
     const match = path.match(pattern);
     if (m === method && match) {

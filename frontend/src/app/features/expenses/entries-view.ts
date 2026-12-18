@@ -10,6 +10,7 @@ import { Collapse } from '../../shared/directives/collapse';
 import { Toasts } from '../../shared/toast/toast';
 import { EntryRow } from './entry-row';
 import { ExpensesStore } from './expenses-store';
+import { glideRows } from './row-motion';
 
 /**
  * S-21: all entries of the cycle by day, with search and the category chips behind a filter
@@ -54,7 +55,7 @@ import { ExpensesStore } from './expenses-store';
               <span class="g-daytot"><app-money [value]="d.spent" />@if (+d.extra > 0) {<span class="plus">+<app-money [value]="d.extra" /></span>}</span>
             </div>
             <ul class="x-rows">
-              @for (e of d.entries; track e.id) {
+              @for (e of d.entries; track store.keyOf(e.id)) {
                 <li app-entry-row [entry]="e" [today]="today()"></li>
               }
             </ul>
@@ -81,7 +82,7 @@ export class EntriesView {
   protected readonly loaded = signal(false);
   protected readonly today = computed(() => this.store.home()?.today ?? '');
 
-  protected readonly days = computed(() => this.filtered() ?? this.all());
+  protected readonly days = computed(() => this.store.withCopies(this.filtered() ?? this.all(), !!this.filtered()));
   /** Hidden categories show only when used in this cycle or selected (S-21) */
   protected readonly chips = computed(() => {
     const used = new Set(this.all().flatMap((d) => d.entries.map((e) => e.categoryId)));
@@ -91,6 +92,7 @@ export class EntriesView {
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
+    glideRows();
     // The whole cycle, again after any change
     effect(() => {
       this.store.changed();

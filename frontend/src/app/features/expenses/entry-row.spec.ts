@@ -27,7 +27,12 @@ describe('EntryRow (DESIGN.md D-21)', () => {
     categories: signal([{ id: 'c1', code: null, name: 'قهوة', emoji: '☕', isHidden: false, sortOrder: 1, version: 0 }]),
     catOf: () => ({ name: 'قهوة', emoji: '☕' }),
     remove: async () => void calls.push('remove'),
-    duplicate: async () => void calls.push('duplicate'),
+    duplicate: () => {
+      calls.push('duplicate');
+      return { key: 'copy-1', done: Promise.resolve() };
+    },
+    keyOf: (id: string) => id,
+    isCopying: () => false,
   };
 
   beforeEach(async () => {
