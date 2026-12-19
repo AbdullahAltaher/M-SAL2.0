@@ -8,6 +8,7 @@ import { ApiError } from '../../core/api/api-error';
 import { ImportRecord } from '../../core/api/models';
 import { SupabaseAuth } from '../../core/auth/supabase-auth';
 import { AppLock } from '../../core/pwa/app-lock';
+import { AppUpdate } from '../../core/pwa/app-update';
 import { DailyReminder } from '../../core/pwa/daily-reminder';
 import { DevicePush } from '../../core/pwa/device-push';
 import { canLock } from '../../core/pwa/device';
@@ -21,6 +22,7 @@ import { Toasts } from '../../shared/toast/toast';
 import { CardPhotoSheet } from '../../shared/components/card-photo-sheet';
 import { Icon } from '../../shared/components/icon';
 import { IfService } from '../../core/permissions/if-service';
+import { LedgerStore } from '../budget/ledger-store';
 import { ExpensesStore } from '../expenses/expenses-store';
 import { ImportExport } from './import-export';
 
@@ -182,6 +184,18 @@ import { ImportExport } from './import-export';
           <span class="st-ic" style="--c:#566A8E"><app-icon name="info" [size]="16" /></span>
           <span class="st-l">الإصدار</span><bdi class="st-v" dir="ltr">{{ version }}</bdi>
         </div>
+        <!-- asked again each time settings opens, and with a tap (D-51) -->
+        <button class="st-row" type="button" [disabled]="updating()" (click)="updateTap()">
+          <span class="st-ic" [style.--c]="updates.state().at === 'latest' ? '#1E8E6A' : '#2F6BE0'"><app-icon [name]="updates.state().at === 'latest' ? 'check' : 'download'" [size]="16" /></span>
+          <span class="st-l">التحديث</span>
+          @switch (updates.state().at) {
+            @case ('ready') { <span class="st-upd" dir="rtl">{{ updating() ? 'لحظة…' : 'حدّث إلى ' + updates.state().version }}</span> }
+            @case ('loading') { <span class="st-v" dir="rtl">{{ updates.state().version }} يتحمّل…</span><span class="upd-spin" aria-hidden="true"></span> }
+            @case ('checking') { <span class="st-v" dir="rtl">يتحقق…</span><span class="upd-spin" aria-hidden="true"></span> }
+            @case ('latest') { <span class="st-v" dir="rtl">عندك آخر إصدار</span> }
+            @default { <span class="st-v" dir="rtl">اضغط للتحقق</span> }
+          }
+        </button>
         <div class="av-new" dir="rtl">
           <p class="av-t">ما الجديد</p>
           <ul class="av-notes">
@@ -221,6 +235,9 @@ export class SettingsSheet {
   protected readonly reminder = inject(DailyReminder);
   protected readonly device = inject(DevicePush);
   protected readonly theme = inject(Theme);
+  protected readonly updates = inject(AppUpdate);
+  private readonly ledger = inject(LedgerStore);
+  protected readonly updating = signal(false);
   protected readonly themes: { mode: ThemeMode; label: string }[] = [
     { mode: 'auto', label: 'تلقائي' }, { mode: 'light', label: 'فاتح' }, { mode: 'dark', label: 'داكن' },
   ];
@@ -250,7 +267,20 @@ export class SettingsSheet {
 
   constructor() {
     this.api.imports().then((list) => this.imports.set(list), () => undefined);
+    void this.updates.check();
     void canLock().then((ok) => this.lockAvailable.set(ok));
+  }
+
+  /** The update row: loads the new version when it is ready, and asks again otherwise. */
+  protected async updateTap(): Promise<void> {
+    if (this.updates.state().at === 'ready') {
+      this.updating.set(true);
+      await this.ledger.flushAll().catch(() => undefined);
+      await this.updates.apply();
+      return;
+    }
+    await this.updates.check();
+    if (this.updates.state().at === 'unknown') this.toasts.show('ما قدرنا نتحقق من التحديث. تأكد من الإنترنت.');
   }
 
   /** Face ID asks right away, so this runs inside the tap. */

@@ -1,13 +1,16 @@
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 
+import { environment } from '../../../environments/environment';
 import { ApiError } from '../../core/api/api-error';
 import { SupabaseAuth } from '../../core/auth/supabase-auth';
 import { BudgetsStore } from '../../core/data/budgets-store';
+import { Boot } from '../../core/boot';
 import { AppLock } from '../../core/pwa/app-lock';
 import { AppStatus } from '../../core/pwa/app-status';
+import { AppUpdate } from '../../core/pwa/app-update';
 import { SessionStore } from '../../core/session/session-store';
 import { FloatingWallet } from '../../shared/components/floating-wallet';
 import { Icon } from '../../shared/components/icon';
@@ -43,6 +46,7 @@ export class Shell {
   private readonly session = inject(SessionStore);
   private readonly auth = inject(SupabaseAuth);
   protected readonly status = inject(AppStatus);
+  protected readonly updates = inject(AppUpdate);
   protected readonly lock = inject(AppLock);
   private readonly dialogs = inject(Dialogs);
   private readonly sheets = inject(Sheets);
@@ -71,11 +75,14 @@ export class Shell {
     return r?.due && !this.reminderClosed() ? r : null;
   });
 
-  /** "تحديث X متوفر", only where nothing is in progress: no sheet or card open, on a calm screen */
+  /** Nothing is in progress: no sheet or card open, not locked, on a screen that only shows data */
+  private readonly idle = computed(() => this.calm() && !this.sheets.current() && !this.gratitude.card() && !this.lock.locked());
+  /** "تحديث X يتحمّل…" from the moment it is known, then "متوفر" with its button (D-51) */
   protected readonly updateOffer = computed(() => {
-    const v = this.status.newVersion();
-    return v !== null && this.calm() && !this.sheets.current() && !this.gratitude.card() ? { v } : null;
+    const { at, version } = this.updates.state();
+    return (at === 'loading' || at === 'ready') && this.idle() ? { v: version, ready: at === 'ready' } : null;
   });
+  protected readonly updating = signal(false);
 
   constructor() {
     void this.budgets.load().catch((e: ApiError) => this.toasts.show(e.message));
@@ -116,6 +123,18 @@ export class Shell {
       if (this.menuOpen()) this.away.set(false);
     });
 
+    // "تم التحديث": once after each update, also one that came by itself at opening (D-51)
+    const shown = signal(false);
+    void inject(Boot).gone.then(() => shown.set(true));
+    effect(() => {
+      const since = this.updates.updated();
+      if (since === null || !shown() || !this.idle()) return;
+      untracked(() => {
+        this.updates.seen();
+        this.toasts.show('تم التحديث إلى ' + environment.version, { action: { label: 'شو الجديد', run: () => void this.whatsNew(since) } });
+      });
+    });
+
     // Nothing in the background moves while the app is not on screen
     const onVisibility = () => bg()?.classList.toggle('x-paused', this.document.hidden);
     this.document.addEventListener('visibilitychange', onVisibility);
@@ -140,8 +159,15 @@ export class Shell {
 
   /** Budget edits waiting to save go first, then the new version loads. */
   protected async update(): Promise<void> {
+    if (this.updating()) return;
+    this.updating.set(true);
     await this.ledger.flushAll().catch(() => undefined);
-    await this.status.update();
+    await this.updates.apply();
+  }
+
+  private async whatsNew(since: string): Promise<void> {
+    const { WhatsNewSheet } = await import('../settings/whats-new-sheet');
+    void this.sheets.open(WhatsNewSheet, 'شو الجديد', { since });
   }
 
   /** Face ID failed: the lock goes, and the email sign-in decides (SCREENS.md S-03). */

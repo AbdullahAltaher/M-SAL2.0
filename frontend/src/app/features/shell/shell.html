@@ -59,8 +59,12 @@
     }
     @if (updateOffer(); as u) {
       <div class="upd-pill" role="status">
-        <span dir="rtl">تحديث @if (u.v) {<bdi dir="ltr">{{ u.v }}</bdi>&nbsp;}متوفر</span>
-        <button type="button" (click)="update()">حدّث</button>
+        <span dir="rtl">تحديث @if (u.v) {<bdi dir="ltr">{{ u.v }}</bdi>&nbsp;}{{ u.ready ? 'جاهز' : 'يتحمّل…' }}</span>
+        @if (u.ready) {
+          <button type="button" [disabled]="updating()" (click)="update()">{{ updating() ? 'لحظة…' : 'حدّث' }}</button>
+        } @else {
+          <span class="upd-spin" aria-hidden="true"></span>
+        }
       </div>
     }
     @if (exportReminder(); as r) {

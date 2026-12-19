@@ -745,6 +745,11 @@ app-day-strip{display:block;animation:stripIn .44s var(--ease-out)}
 @keyframes updIn{from{opacity:0;transform:translateY(-6px)}}
 .upd-pill button{min-height:32px;padding:0 16px;border:none;border-radius:999px;background:linear-gradient(180deg,var(--x-btn-a),var(--x-btn-b));color:#fff;font:600 14px var(--ar);cursor:pointer}
 .upd-pill button:active{transform:scale(.97)}
+.upd-pill button:disabled{opacity:.6}
+.upd-pill:has(.upd-spin){padding:9px 14px}
+.upd-spin{flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--x-line);border-top-color:var(--x-accent);animation:updSpin 1s linear infinite}
+@keyframes updSpin{to{transform:rotate(1turn)}}
+.st-upd{flex:none;padding:6px 14px;border-radius:999px;background:linear-gradient(180deg,var(--x-btn-a),var(--x-btn-b));color:#fff;font:600 13.5px var(--ar)}
 .av-new,.av-ver{padding:10px 14px;border-bottom:1px solid var(--x-line-soft)}
 .av-t{margin:0 0 4px;font:500 14px var(--ar);color:var(--x-text)}
 .av-notes{margin:0;padding-inline-start:1.2em;display:grid;gap:3px;color:var(--x-muted);font:400 13.5px/1.6 var(--ar)}
