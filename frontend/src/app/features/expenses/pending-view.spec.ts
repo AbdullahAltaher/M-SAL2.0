@@ -1,12 +1,16 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 
 import { Api } from '../../core/api/api';
 import { Category, PendingEntry } from '../../core/api/models';
 import { SessionStore } from '../../core/session/session-store';
+import { Toasts } from '../../shared/toast/toast';
+import { Gratitude } from '../gratitude/gratitude';
+import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 import { cleanMerchant, pendingLabel } from './pending-label';
-import { CardDone, PendingCard } from './pending-view';
+import { CardDone, PendingCard, PendingView } from './pending-view';
 
 describe('pendingLabel (BANK-SMS.md B-04)', () => {
   it('counts in Arabic', () => {
@@ -200,5 +204,98 @@ describe('PendingCard (BANK-SMS.md B-18)', () => {
     await settle(fixture);
     expect(host.done.map((d) => [d.id, d.kind])).toEqual([['p1', 'ignore']]);
     expect(await host.done[0].request).toBeUndefined();
+  });
+});
+
+describe('PendingView, after the last request (D-48)', () => {
+  const log: string[] = [];
+  let homeArrives: () => void;
+  let list: PendingEntry[];
+
+  beforeEach(async () => {
+    log.length = 0;
+    list = [pending()];
+    const home = new Promise<void>((r) => (homeArrives = r));
+    await TestBed.configureTestingModule({
+      imports: [PendingView],
+      providers: [
+        provideRouter([]),
+        {
+          provide: ExpensesStore,
+          useValue: {
+            categories: signal(categories), accounts: signal([]), activeAccounts: signal([]), budgetId: signal('b1'), accountId: signal('a1'),
+            home: signal(null), pasted: signal(0), catOf: () => categories[0],
+            nextHome: () => home, jumpTo: () => log.push('jump'), refresh: () => log.push('refresh'), markFresh: () => undefined,
+          },
+        },
+        { provide: SessionStore, useValue: { user: signal({ timeZone: 'Asia/Dubai' }), today: signal('2026-11-11') } },
+        { provide: EntrySheets, useValue: {} },
+        { provide: Toasts, useValue: { show: (text: string) => log.push('toast ' + text.trim()) } },
+        { provide: Gratitude, useValue: { added: (note: string) => log.push('thanks ' + note) } },
+        {
+          provide: Api,
+          useValue: {
+            suggestions: async () => ({ suggestions: ['غداء'] }),
+            quick: async () => ({ shortcuts: [], categoryOrder: [] }),
+            pendingEntries: async () => list,
+            approvePending: async () => ({ id: 'e1', amount: '12.00', accountId: 'a1', cycleKey: 'cy1' }),
+            ignorePending: async () => undefined,
+          },
+        },
+      ],
+    }).compileComponents();
+    vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockImplementation(async (url) => !!log.push('go ' + url));
+  });
+
+  async function open() {
+    const fixture = TestBed.createComponent(PendingView);
+    const wait = async (ms: number) => {
+      await new Promise((r) => setTimeout(r, ms));
+      fixture.detectChanges();
+    };
+    fixture.detectChanges();
+    await wait(20);
+    await wait(20);
+    const el = fixture.nativeElement as HTMLElement;
+    return { fixture, wait, press: (which: string) => el.querySelector<HTMLButtonElement>('.pc-acts ' + which)!.click() };
+  }
+
+  it('opens home only once its new figures are there, then the thanks, with no message over it', async () => {
+    const { wait, press } = await open();
+    press('.primary');
+    await wait(500);
+    expect(log).toEqual(['jump']);
+    homeArrives();
+    await wait(20);
+    expect(log).toEqual(['jump', 'thanks أُضيف', 'go /expenses/home']);
+  });
+
+  it('does not pull the user back home from another page', async () => {
+    const { fixture, wait, press } = await open();
+    press('.primary');
+    await wait(400);
+    fixture.destroy();
+    homeArrives();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(log).toEqual(['jump', 'thanks أُضيف']);
+  });
+
+  it('with requests left it stays, and says what was added', async () => {
+    list = [pending(), pending({ id: 'p2' })];
+    const { wait, press } = await open();
+    press('.primary');
+    await wait(500);
+    homeArrives();
+    await wait(20);
+    expect(log).toEqual(['jump', 'toast أُضيف:']);
+  });
+
+  it('after ignoring the only request it says so and goes home, without thanks', async () => {
+    const { wait, press } = await open();
+    press('.g-btn:not(.primary)');
+    await wait(500);
+    homeArrives();
+    await wait(20);
+    expect(log).toEqual(['refresh', 'toast تم التجاهل', 'go /expenses/home']);
   });
 });

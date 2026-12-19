@@ -153,6 +153,7 @@ const routes = [
   }],
   ['GET', /\/pending-entries$/, () => mock.pending],
   ['POST', /^\/pending-entries\/(\w+)\/approve$/, (url, data, m) => {
+    if (mock.failNext) { mock.failNext = false; return [{ code: 'SYS-E001', message: 'صار خطأ، حاول مرة ثانية.', details: [] }, 500]; }
     const p = mock.pending.find((x) => x.id === m[1]);
     mock.pending = mock.pending.filter((x) => x.id !== m[1]);
     const e = { ...entry('e' + Date.now(), p.amount, data.name, data.categoryId, data.entryDate ?? p.entryDate), cycleKey: 'cy1' };

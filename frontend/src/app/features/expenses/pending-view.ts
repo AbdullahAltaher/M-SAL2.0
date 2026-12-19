@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { Api } from '../../core/api/api';
@@ -10,15 +10,27 @@ import { addDays, dayLabel, parseDate, weekdayDate } from '../../core/util/dates
 import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
 import { Toasts } from '../../shared/toast/toast';
-import { AFTER_COIN_MS, Gratitude } from '../gratitude/gratitude';
+import { Gratitude } from '../gratitude/gratitude';
 import { BankDiffBar } from './bank-diff-bar';
-import { flyCoin } from './coin-flight';
+import { COIN_LANDS_MS, flyCoin } from './coin-flight';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 import { cleanMerchant } from './pending-label';
 
-/** The home page's fade in (glass.css "fade", .36s) and a breath after it, before the thanks card */
-const HOME_SETTLED_MS = 520;
+/*
+ * Approving is one chain, each step starting as the one before it ends (D-48): the card draws in
+ * to its button, the coin leaves it and lands on the home tab, home opens, then the thanks card.
+ */
+/** The card's way out (glass.css ".pc.leaving") */
+const LEAVE_MS = 300;
+/** The coin leaves while the card is still drawing in to it */
+const TAKEOFF_MS = 140;
+/** The home page's way in (glass.css "to-home", .52s) and a moment to see it, before the thanks card */
+const HOME_SETTLED_MS = 950;
+/** The longest wait for home's new figures before opening it anyway */
+const HOME_WAIT_MS = 700;
+
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** What a card asks its page to do. */
 export interface CardDone {
@@ -31,8 +43,6 @@ export interface CardDone {
   request: Promise<Entry | undefined>;
   /** The category the merchant was remembered for (B-16) */
   remembered?: string;
-  /** The approve button, where the coin starts */
-  from?: Element;
 }
 
 /**
@@ -45,7 +55,7 @@ export interface CardDone {
   selector: 'app-pending-card',
   imports: [Icon, MoneyView],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'pc', '[class.leaving]': 'leaving()', '[class.gone]': 'gone()', role: 'listitem' },
+  host: { class: 'pc', '[class.leaving]': 'leaving()', '[class.approved]': 'approved()', '[class.gone]': 'gone()', role: 'listitem' },
   template: `
     <div class="pc-head">
       <span class="x-tile pc-tile" aria-hidden="true" [style.--c]="color()">{{ cat()?.emoji ?? '؟' }}</span>
@@ -142,6 +152,8 @@ export class PendingCard {
   readonly today = input('');
   readonly showAccount = input(false);
   readonly done = output<CardDone>();
+  /** The coin leaves now, from the approve button */
+  readonly takeoff = output<Element>();
 
   /** The suggestion until the user picks another (B-18) */
   protected readonly categoryId = linkedSignal(() => this.entry().categoryId);
@@ -163,6 +175,8 @@ export class PendingCard {
   protected readonly bad = signal(false);
   protected readonly hint = signal('');
   protected readonly leaving = signal(false);
+  /** Leaving by "اعتماد": it draws in to its button, where the coin starts */
+  protected readonly approved = signal(false);
   /** Gone from the list while the server answers; back if it fails */
   protected readonly gone = signal(false);
 
@@ -253,7 +267,7 @@ export class PendingCard {
     this.hint.set('');
     const remember = this.canRemember() && this.remember();
     const request = this.api.approvePending(this.entry().id, { categoryId, name: this.name().trim(), remember, entryDate: this.date() });
-    this.leave({ id: this.entry().id, kind: 'approve', request, remembered: remember ? categoryId : undefined, from: button });
+    this.leave({ id: this.entry().id, kind: 'approve', request, remembered: remember ? categoryId : undefined }, button);
   }
 
   protected ignore(): void {
@@ -265,13 +279,14 @@ export class PendingCard {
   }
 
   /**
-   * The card fades and slides away at the tap, without waiting for the server (D-43); the page
+   * The card leaves at the tap, without waiting for the server (D-43); the page
    * drops it when the answer comes. If the answer is an error, the card comes back as it was,
    * with the reason, so nothing typed is lost.
    */
-  private leave(result: CardDone): void {
+  private leave(result: CardDone, button?: Element): void {
+    this.approved.set(!!button);
     this.leaving.set(true);
-    const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reduceMotion();
     let failed = false;
     result.request.catch((e: ApiError) => {
       failed = true;
@@ -280,11 +295,12 @@ export class PendingCard {
       this.busy.set(false);
       this.hint.set(e.message);
     });
+    if (button) setTimeout(() => failed || this.takeoff.emit(button), still ? 0 : TAKEOFF_MS);
     setTimeout(() => {
       if (failed) return;
       this.gone.set(true);
       this.done.emit(result);
-    }, reduce ? 0 : 200);
+    }, still ? 0 : LEAVE_MS);
   }
 
   /** The time it arrived, in the user's time zone (rule 14). */
@@ -318,7 +334,8 @@ export class PendingCard {
           <button class="g-link pc-paste" type="button" (click)="sheets.pasteSms()">الصق رسالة فاتت</button></p>
         <div class="pc-list" role="list" aria-label="بانتظار المراجعة">
           @for (p of l; track p.id) {
-            <app-pending-card [entry]="p" [categories]="categories()" [today]="today()" [showAccount]="multi()" (done)="onDone($event)" />
+            <app-pending-card [entry]="p" [categories]="categories()" [today]="today()" [showAccount]="multi()"
+                              (takeoff)="onTakeoff(p, $event)" (done)="onDone($event)" />
           }
         </div>
       } @else if (!reviewed()) {
@@ -348,6 +365,11 @@ export class PendingView {
   protected readonly reviewed = signal(false);
   /** Approved on this visit: the thanks card comes once, after the last request (D-42) */
   private approved: Entry[] = [];
+  /** When the coin in the air lands on the home tab */
+  private landsAt = 0;
+  private left = false;
+  /** The last request is done and home is next: the thanks card speaks, not a message */
+  private closing = false;
 
   protected readonly list = signal<PendingEntry[] | null>(null);
   protected readonly failed = signal('');
@@ -363,6 +385,7 @@ export class PendingView {
   });
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.left = true));
     effect(() => {
       const budgetId = this.store.budgetId();
       // a pasted message (B-23) joins the list
@@ -382,19 +405,19 @@ export class PendingView {
     }
   }
 
+  /** The coin flies to the home tab, where the account card is (D-10), for this account */
+  protected onTakeoff(card: PendingEntry, button: Element): void {
+    if (card.accountId !== this.store.accountId()) return;
+    if (flyCoin(button, document.querySelector('.xbar a.xi'))) this.landsAt = performance.now() + COIN_LANDS_MS;
+  }
+
   /**
-   * The card has gone at the tap (D-43): the coin flies now, and the list, the figures and the
-   * thanks follow the server's answer. A failed answer brings the card back by itself.
+   * The card has gone at the tap (D-43), and the list, the figures and the thanks follow the
+   * server's answer. A failed answer brings the card back by itself.
    */
   protected onDone(done: CardDone): void {
-    const card = this.list()?.find((p) => p.id === done.id);
     this.closeGap();
-    // The coin flies to the home tab, where the account card is (D-10), for this account
-    if (done.kind === 'approve' && card?.accountId === this.store.accountId()) {
-      flyCoin(done.from ?? null, document.querySelector('.xbar a.xi'));
-    }
-    const started = performance.now();
-    done.request.then((entry) => this.settled(done, entry, performance.now() - started), () => {
+    done.request.then((entry) => this.settled(done, entry), () => {
       // the card comes back by itself (PendingCard.leave): the cards under it make room again
       this.closeGap();
     });
@@ -406,7 +429,7 @@ export class PendingView {
    */
   private closeGap(): void {
     const list = this.host.nativeElement.querySelector('.pc-list');
-    if (!list || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    if (!list || reduceMotion()) return;
     const cards = [...list.children] as HTMLElement[];
     const before = new Map(cards.map((c) => [c, c.getBoundingClientRect().top]));
     afterNextRender(() => {
@@ -414,12 +437,12 @@ export class PendingView {
         if (!c.isConnected || c.classList.contains('gone')) continue;
         const dy = (before.get(c) ?? 0) - c.getBoundingClientRect().top;
         if (Math.abs(dy) < 1) continue;
-        c.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.32,.72,0,1)' });
+        c.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 560, easing: 'cubic-bezier(.45,.05,.15,1)' });
       }
     }, { injector: this.injector });
   }
 
-  private settled(done: CardDone, entry: Entry | undefined, waited: number): void {
+  private settled(done: CardDone, entry: Entry | undefined): void {
     this.reviewed.set(true);
     const list = this.list() ?? [];
     const card = list.find((p) => p.id === done.id);
@@ -429,27 +452,53 @@ export class PendingView {
       const name = cleanMerchant(card.merchant);
       this.list.set(rest.map((p) => (cleanMerchant(p.merchant) === name
         ? { ...p, categoryId: done.remembered ?? null, askEachTime: false } : p)));
-    } else {
+    } else if (rest.length) {
       this.list.set(rest);
     }
 
+    const home = rest.length ? null : this.store.nextHome(HOME_WAIT_MS);
     if (entry) {
-      this.store.markFresh(entry.id);
-      this.store.jumpTo(entry);
-      this.toasts.show('أُضيف: ', { money: entry.amount });
       this.approved.push(entry);
+      this.store.jumpTo(entry);
     } else {
       this.store.refresh();
-      this.toasts.show('تم التجاهل');
     }
-    if (!rest.length && this.approved.length) {
+    // The message comes as the coin lands; after the last request the thanks card says it instead
+    this.closing = !!home && this.approved.length > 0;
+    setTimeout(() => {
+      if (this.closing) return;
+      if (entry) this.toasts.show('أُضيف: ', { money: entry.amount });
+      else this.toasts.show('تم التجاهل');
+    }, this.untilLanding());
+    if (home) void this.goHome(done.id, home, entry);
+  }
+
+  private untilLanding(): number {
+    return Math.max(0, this.landsAt - performance.now());
+  }
+
+  /**
+   * After the last card: home opens as the coin lands on its tab, with its new figures already
+   * there (D-48), so it does not move under the eye; then the thanks card (D-42). The page keeps
+   * its words until then, instead of emptying in one frame.
+   */
+  private async goHome(last: string, home: Promise<void>, entry: Entry | undefined): Promise<void> {
+    await Promise.all([home, new Promise((r) => setTimeout(r, this.untilLanding()))]);
+    const rest = (this.list() ?? []).filter((p) => p.id !== last);
+    // A message pasted meanwhile (B-23) keeps the page open
+    if (rest.length) {
+      this.closing = false;
+      this.list.set(rest);
+      return;
+    }
+    if (entry) this.store.markFresh(entry.id);
+    if (this.approved.length) {
       const one = this.approved.length === 1 ? this.approved[0] : null;
-      // after the coin lands and the home page has faded in (D-44)
-      this.gratitude.added(one ? 'أُضيف' : 'انتهت المراجعة', one?.amount ?? null, Math.max(HOME_SETTLED_MS, AFTER_COIN_MS - waited));
+      this.gratitude.added(one ? 'أُضيف' : 'انتهت المراجعة', one?.amount ?? null, HOME_SETTLED_MS);
       this.approved = [];
     }
-    // Back home at once with the last card gone (no "nothing to review" on the way), where the
-    // difference from the bank shows if there is one (B-24)
-    if (!rest.length) void this.router.navigateByUrl('/expenses/home');
+    // No "nothing to review" on the way; home shows the difference from the bank if there is one
+    // (B-24). Not if the user has gone to another page meanwhile
+    if (!this.left) void this.router.navigateByUrl('/expenses/home');
   }
 }

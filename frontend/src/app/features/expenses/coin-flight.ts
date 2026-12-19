@@ -9,18 +9,20 @@ const COIN = `<svg viewBox="0 0 30 30" width="100%" height="100%" aria-hidden="t
 </svg>`;
 
 const SIZE = 30;
+/** From the coin's start until it touches its target, before it fades there */
+export const COIN_LANDS_MS = 640;
 
 /**
  * After saving an expense (DESIGN.md D-10, D-24): a coin flies from the + button to the account
  * card in an arc, spinning, in 0.9s. Nothing flies with "reduce motion" (D-27), or when either
- * end is not on screen.
+ * end is not on screen. Says whether it flew.
  */
-export function flyCoin(from: Element | null, to: Element | null): void {
-  if (!from || !to || typeof document === 'undefined') return;
-  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+export function flyCoin(from: Element | null, to: Element | null): boolean {
+  if (!from || !to || typeof document === 'undefined') return false;
+  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   const a = from.getBoundingClientRect();
   const b = to.getBoundingClientRect();
-  if (b.bottom < 0 || b.top > window.innerHeight) return;
+  if (b.bottom < 0 || b.top > window.innerHeight) return false;
 
   const coin = document.createElement('div');
   coin.className = 'coin-flight';
@@ -48,4 +50,5 @@ export function flyCoin(from: Element | null, to: Element | null): void {
     ],
     { duration: 900, easing: 'cubic-bezier(.4, 0, .2, 1)' },
   ).finished.finally(() => coin.remove());
+  return true;
 }

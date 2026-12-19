@@ -81,14 +81,39 @@ export class ExpensesStore {
   async loadHome(): Promise<void> {
     const accountId = this.accountId();
     if (!accountId) return;
+    const load = ++this.homeLoads;
     const home = await this.api.home(accountId, this.cycleKey());
     // Rows that join or leave the list on screen slide, they do not jump (D-47)
     const now = this.home();
     if (now?.account.id === home.account.id && now.selected.key === home.selected.key) this.glide(this.recent(), this.recentOf(home));
     this.home.set(home);
+    this.homeWaiters.forEach((run) => run(load));
     // The messages waiting for review stay on the app icon until reviewed (B-22)
     showBadge(home.pendingTotal ?? 0);
     this.prefetchStats();
+  }
+
+  private homeLoads = 0;
+  private readonly homeWaiters = new Set<(load: number) => void>();
+
+  /**
+   * The next home data to arrive, for a page that opens home after a change: home then shows the
+   * new figures from its first frame, and nothing moves on it (D-48). A slow answer is not waited
+   * for longer than this. Ask before the change.
+   */
+  nextHome(maxMs: number): Promise<void> {
+    const before = this.homeLoads;
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.homeWaiters.delete(arrived);
+        resolve();
+      };
+      // not one already on its way, asked for before the change
+      const arrived = (load: number) => load > before && finish();
+      const timer = setTimeout(finish, maxMs);
+      this.homeWaiters.add(arrived);
+    });
   }
 
   /**

@@ -1,20 +1,22 @@
 import { ViewTransitionInfo } from '@angular/router';
 
 /** The movement between two addresses (DESIGN.md D-32, D-33). */
-export type PageMotion = 'to-expenses' | 'to-budget' | 'fade' | null;
+export type PageMotion = 'to-expenses' | 'to-budget' | 'fade' | 'to-home' | null;
 
 const section = (url: string) => (url.startsWith('/expenses') ? 'expenses' : url.startsWith('/budget') ? 'budget' : null);
 const path = (url: string) => url.split(/[?#]/)[0];
 
 /**
  * Budget ↔ Expenses slides sideways with the switch (D-32); the Expenses bottom bar fades
- * (D-33); everything else (sign-in, admin, a cycle in the address) changes at once.
+ * (D-33), and home opens more slowly after the review page (D-48); everything else (sign-in, admin, a cycle in the address) changes at once.
  */
 export function motionBetween(from: string, to: string): PageMotion {
   const a = section(from);
   const b = section(to);
   if (a && b && a !== b) return b === 'expenses' ? 'to-expenses' : 'to-budget';
-  if (a === 'expenses' && b === 'expenses' && path(from) !== path(to)) return 'fade';
+  if (a === 'expenses' && b === 'expenses' && path(from) !== path(to)) {
+    return path(from) === '/expenses/pending' && path(to) === '/expenses/home' ? 'to-home' : 'fade';
+  }
   return null;
 }
 

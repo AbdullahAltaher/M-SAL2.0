@@ -41,6 +41,11 @@ describe('Page movement (D-32, D-33)', () => {
 
   it('fades between the Expenses screens', () => {
     expect(motionBetween('/expenses/home', '/expenses/entries')).toBe('fade');
+    expect(motionBetween('/expenses/home', '/expenses/pending')).toBe('fade');
+  });
+
+  it('opens home more slowly after the review page (D-48)', () => {
+    expect(motionBetween('/expenses/pending', '/expenses/home')).toBe('to-home');
   });
 
   it('does not move otherwise', () => {
