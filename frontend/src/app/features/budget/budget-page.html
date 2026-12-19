@@ -52,7 +52,7 @@
     </section>
     <!-- outside the card, which clips its content -->
     @if (toolsOpen()) {
-      <div class="who-menu b-tools-menu" role="menu" aria-label="أدوات الميزانية" dir="rtl" (keydown.escape)="toolsOpen.set(false)">
+      <div class="who-menu b-tools-menu" animate.leave="wm-out" role="menu" aria-label="أدوات الميزانية" dir="rtl" (keydown.escape)="toolsOpen.set(false)">
         <button class="wm-item" type="button" role="menuitem" (click)="tool('newMonth')">
           <span class="ck"><app-icon name="calendar" [size]="18" /></span><span class="nm">شهر جديد</span>
         </button>

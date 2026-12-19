@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" class="x-boot">
 <head>
   <meta charset="utf-8">
   <title>ميزانية الشهر</title>
@@ -51,7 +51,14 @@
     /* The animated start (SCREENS.md section 7), in the app icon's own look: a glass wallet on
        dark navy, the Budget's green card and the Expenses' blue card coming out of it. It follows
        iOS's navy launch image, then fades slowly into the app. Hidden by main.ts once Angular has
-       started. The same in light and dark, like the icon. */
+       started. The same in light and dark, like the icon.
+       Every moving part is an HTML element of its own, moved by transform and opacity only: the
+       iPhone then moves them on the GPU while the app is starting on the main thread. Parts moved
+       inside one SVG are drawn again by the main thread for each frame, and stutter (D-50). The
+       drawing is 300 by 300, so a distance in it is a percentage of the art's size. */
+    /* nothing under it is painted until it is about to fade (core/boot.ts) */
+    html.x-boot app-root { visibility: hidden; }
+    html.x-boot app-root * { animation-play-state: paused !important; }
     #boot {
       --navy: #040A1C; --blue: #2F6BFF; --blue-ink: #4D8DF0; --teal: #4FC7A8; --mint: #9BE7CB;
       position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: var(--navy);
@@ -64,20 +71,28 @@
     #boot .w-glow.b { left: -65vmax; bottom: -60vmax; background: radial-gradient(closest-side, rgba(47, 107, 255, .42), transparent 70%); }
     #boot .w-glow.g { right: -70vmax; bottom: -55vmax; background: radial-gradient(closest-side, rgba(79, 199, 168, .36), transparent 70%);
       animation-delay: .3s; }
-    #boot .w-art { position: relative; width: min(66vw, 300px); height: auto; overflow: visible; }
-    /* only the moving parts: the card groups keep their own rotate(angle x y) */
-    #boot :is(.w-float, .w-tile, .w-green, .w-blue, .w-bar, .w-wallet, .w-strap, .w-btn, .w-sheen) { transform-box: fill-box; transform-origin: center; }
+    #boot .w-art { position: relative; width: min(66vw, 300px); aspect-ratio: 1; }
+    #boot .w-art :is(div, svg) { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+    #boot :is(.w-float, .w-tile, .w-green, .w-blue, .w-bar, .w-wallet, .w-strap, .w-btn, .w-sheen, .w-glow, .w-name, .w-tags) { will-change: transform, opacity; }
     #boot .w-tile { opacity: 0; animation: w-pop .8s .15s cubic-bezier(.2, .9, .25, 1.2) forwards; }
-    #boot .w-sheen { transform: translateX(-260px) skewX(-18deg); animation: w-sheen 1s 2s cubic-bezier(.5, 0, .3, 1) forwards; }
-    #boot .w-green { opacity: 0; transform: translateY(70px); animation: w-out .7s 1s cubic-bezier(.2, .9, .25, 1.15) forwards; }
-    #boot .w-blue { opacity: 0; transform: translateY(80px); animation: w-out .75s 1.2s cubic-bezier(.2, .9, .25, 1.15) forwards; }
-    #boot .w-bar { transform-origin: bottom; transform: scaleY(0); animation: w-bar .45s cubic-bezier(.2, .9, .25, 1.2) forwards; }
-    #boot .w-bar.b1 { animation-delay: 1.65s; }
-    #boot .w-bar.b2 { animation-delay: 1.78s; }
-    #boot .w-bar.b3 { animation-delay: 1.91s; }
-    #boot .w-wallet { opacity: 0; transform: translateY(46px); animation: w-out .75s .55s cubic-bezier(.2, .9, .25, 1.12) forwards; }
-    #boot .w-strap { opacity: 0; transform: translateX(-34px); animation: w-strap .45s 1.75s cubic-bezier(.2, .9, .25, 1.2) forwards; }
-    #boot .w-btn { transform: scale(0); animation: w-click .4s 2.1s cubic-bezier(.2, .9, .25, 1.5) forwards; }
+    /* the cards lean; what moves is inside */
+    #boot .w-lean-g { transform: rotate(12deg); transform-origin: 65.333% 42%; }
+    #boot .w-lean-b { transform: rotate(-9deg); transform-origin: 44.667% 36.667%; }
+    #boot .w-green { opacity: 0; transform: translateY(23.333%); animation: w-out .7s 1s cubic-bezier(.2, .9, .25, 1.15) forwards; }
+    #boot .w-blue { opacity: 0; transform: translateY(26.667%); animation: w-out .75s 1.2s cubic-bezier(.2, .9, .25, 1.15) forwards; }
+    #boot .w-art .w-bar { inset: auto; width: 4.333%; background: #5C97FF; transform-origin: bottom; transform: scaleY(0);
+      animation: w-bar .45s cubic-bezier(.2, .9, .25, 1.2) forwards; }
+    #boot .w-art .w-bar.b1 { left: 36.667%; top: 32%; height: 6%; border-radius: 23% / 16.7%; animation-delay: 1.65s; }
+    #boot .w-art .w-bar.b2 { left: 43%; top: 28.667%; height: 9.333%; border-radius: 23% / 10.7%; animation-delay: 1.78s; }
+    #boot .w-art .w-bar.b3 { left: 49.333%; top: 24.667%; height: 13.333%; border-radius: 23% / 7.5%; background: #6FA4FF; animation-delay: 1.91s; }
+    #boot .w-wallet { opacity: 0; transform: translateY(15.333%); animation: w-out .75s .55s cubic-bezier(.2, .9, .25, 1.12) forwards; }
+    #boot .w-strap { opacity: 0; transform: translateX(-11.333%); animation: w-strap .45s 1.75s cubic-bezier(.2, .9, .25, 1.2) forwards; }
+    #boot .w-btn { transform: scale(0); transform-origin: 78% 62.667%; animation: w-click .4s 2.1s cubic-bezier(.2, .9, .25, 1.5) forwards; }
+    /* the gleam, cut to the tile's shape */
+    #boot .w-art .w-clip { inset: 8%; width: 84%; height: 84%; border-radius: 24.6%; overflow: hidden; }
+    #boot .w-art .w-sheen { inset: -9.524% auto auto 34.127%; width: 27.778%; height: 119.048%;
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, .28), rgba(255, 255, 255, 0));
+      transform: translateX(-371.429%) skewX(-18deg); animation: w-sheen 1s 2s cubic-bezier(.5, 0, .3, 1) forwards; }
     #boot .w-float { animation: w-float 3s 2.4s ease-in-out infinite alternate; }
     #boot .w-name { margin: 0; font: 700 min(7.5vw, 32px) 'IBM Plex Sans Arabic', sans-serif; opacity: 0;
       background: linear-gradient(90deg, var(--teal), var(--blue-ink) 75%); -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -89,12 +104,12 @@
     #boot .w-tags .x { color: #8DB4FF; }
     @keyframes w-in { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
     @keyframes w-pop { from { opacity: 0; transform: scale(.8); } to { opacity: 1; transform: none; } }
-    @keyframes w-sheen { to { transform: translateX(260px) skewX(-18deg); } }
+    @keyframes w-sheen { to { transform: translateX(371.429%) skewX(-18deg); } }
     @keyframes w-out { to { opacity: 1; transform: none; } }
     @keyframes w-bar { to { transform: scaleY(1); } }
     @keyframes w-strap { to { opacity: 1; transform: none; } }
     @keyframes w-click { to { transform: scale(1); } }
-    @keyframes w-float { to { transform: translateY(-5px); } }
+    @keyframes w-float { to { transform: translateY(-1.667%); } }
     @keyframes w-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
     @media (prefers-reduced-motion: reduce) {
       #boot, #boot * { animation: none !important; transition: none !important; }
@@ -109,87 +124,101 @@
     <div class="w-glow b"></div>
     <div class="w-glow g"></div>
     <!-- the app icon's glass wallet (icons-src/app-icon.webp), drawn so its parts can move -->
-    <svg class="w-art" viewBox="0 0 300 300">
-      <defs>
-        <linearGradient id="w-tile" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#2B5BF2"/>
-          <stop offset=".45" stop-color="#0D1F78"/>
-          <stop offset="1" stop-color="#3FB59A"/>
-        </linearGradient>
-        <radialGradient id="w-tile-glow" cx=".85" cy=".2" r=".7">
-          <stop offset="0" stop-color="#7FE0C6" stop-opacity=".55"/>
-          <stop offset="1" stop-color="#7FE0C6" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="w-edge" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#9DB8FF" stop-opacity=".9"/>
-          <stop offset="1" stop-color="#9BE7CB" stop-opacity=".7"/>
-        </linearGradient>
-        <linearGradient id="w-green" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#A8F0D6"/>
-          <stop offset="1" stop-color="#4FB896"/>
-        </linearGradient>
-        <linearGradient id="w-blue" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#3B7BFF"/>
-          <stop offset="1" stop-color="#1A3FCB"/>
-        </linearGradient>
-        <linearGradient id="w-wallet" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#D9D3FF" stop-opacity=".78"/>
-          <stop offset=".55" stop-color="#5F6FE0" stop-opacity=".62"/>
-          <stop offset="1" stop-color="#2A3C9E" stop-opacity=".7"/>
-        </linearGradient>
-        <radialGradient id="w-btn" cx=".35" cy=".3" r=".75">
-          <stop offset="0" stop-color="#FFFFFF"/>
-          <stop offset=".6" stop-color="#C9D0E6"/>
-          <stop offset="1" stop-color="#7D86A6"/>
-        </radialGradient>
-        <linearGradient id="w-sheen" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/>
-          <stop offset=".5" stop-color="#FFFFFF" stop-opacity=".28"/>
-          <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-        </linearGradient>
-        <clipPath id="w-tile-clip"><rect x="24" y="24" width="252" height="252" rx="62"/></clipPath>
-      </defs>
-      <g class="w-float">
+    <div class="w-art">
+      <div class="w-float">
         <!-- the glass tile -->
-        <g class="w-tile">
-          <rect x="24" y="24" width="252" height="252" rx="62" fill="url(#w-tile)"/>
-          <rect x="24" y="24" width="252" height="252" rx="62" fill="url(#w-tile-glow)"/>
-          <rect x="25.5" y="25.5" width="249" height="249" rx="60.5" fill="none" stroke="url(#w-edge)" stroke-width="3" opacity=".7"/>
-        </g>
+        <div class="w-tile">
+          <svg viewBox="0 0 300 300">
+            <defs>
+              <linearGradient id="w-tile" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2B5BF2"/>
+                <stop offset=".45" stop-color="#0D1F78"/>
+                <stop offset="1" stop-color="#3FB59A"/>
+              </linearGradient>
+              <radialGradient id="w-tile-glow" cx=".85" cy=".2" r=".7">
+                <stop offset="0" stop-color="#7FE0C6" stop-opacity=".55"/>
+                <stop offset="1" stop-color="#7FE0C6" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="w-edge" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#9DB8FF" stop-opacity=".9"/>
+                <stop offset="1" stop-color="#9BE7CB" stop-opacity=".7"/>
+              </linearGradient>
+            </defs>
+            <rect x="24" y="24" width="252" height="252" rx="62" fill="url(#w-tile)"/>
+            <rect x="24" y="24" width="252" height="252" rx="62" fill="url(#w-tile-glow)"/>
+            <rect x="25.5" y="25.5" width="249" height="249" rx="60.5" fill="none" stroke="url(#w-edge)" stroke-width="3" opacity=".7"/>
+          </svg>
+        </div>
         <!-- Budget: the green card, behind -->
-        <g transform="rotate(12 196 126)">
-          <g class="w-green">
-            <rect x="152" y="86" width="88" height="80" rx="11" fill="url(#w-green)" opacity=".92"/>
-            <rect x="174" y="102" width="52" height="7" rx="3.5" fill="#3E9C7E" opacity=".75"/>
-            <rect x="174" y="117" width="42" height="7" rx="3.5" fill="#3E9C7E" opacity=".6"/>
-          </g>
-        </g>
+        <div class="w-lean-g">
+          <div class="w-green">
+            <svg viewBox="0 0 300 300">
+              <defs>
+                <linearGradient id="w-green" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#A8F0D6"/>
+                  <stop offset="1" stop-color="#4FB896"/>
+                </linearGradient>
+              </defs>
+              <rect x="152" y="86" width="88" height="80" rx="11" fill="url(#w-green)" opacity=".92"/>
+              <rect x="174" y="102" width="52" height="7" rx="3.5" fill="#3E9C7E" opacity=".75"/>
+              <rect x="174" y="117" width="42" height="7" rx="3.5" fill="#3E9C7E" opacity=".6"/>
+            </svg>
+          </div>
+        </div>
         <!-- Expenses: the blue card with its chart -->
-        <g transform="rotate(-9 134 110)">
-          <g class="w-blue">
-            <rect x="70" y="64" width="128" height="92" rx="13" fill="url(#w-blue)"/>
-            <rect class="w-bar b1" x="110" y="96" width="13" height="18" rx="3" fill="#5C97FF"/>
-            <rect class="w-bar b2" x="129" y="86" width="13" height="28" rx="3" fill="#5C97FF"/>
-            <rect class="w-bar b3" x="148" y="74" width="13" height="40" rx="3" fill="#6FA4FF"/>
-          </g>
-        </g>
+        <div class="w-lean-b">
+          <div class="w-blue">
+            <svg viewBox="0 0 300 300">
+              <defs>
+                <linearGradient id="w-blue" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#3B7BFF"/>
+                  <stop offset="1" stop-color="#1A3FCB"/>
+                </linearGradient>
+              </defs>
+              <rect x="70" y="64" width="128" height="92" rx="13" fill="url(#w-blue)"/>
+            </svg>
+            <div class="w-bar b1"></div>
+            <div class="w-bar b2"></div>
+            <div class="w-bar b3"></div>
+          </div>
+        </div>
         <!-- the glass wallet in front -->
-        <g class="w-wallet">
-          <rect x="46" y="128" width="200" height="124" rx="30" fill="url(#w-wallet)" stroke="#E4E2FF" stroke-opacity=".55" stroke-width="2"/>
-          <path d="M48 152 C 110 142, 190 154, 244 168" fill="none" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="2"/>
-          <path d="M48 232 C 120 240, 180 200, 246 194 L 246 222 Q 246 252 216 252 L 76 252 Q 48 252 48 232 Z" fill="#1E2F8F" opacity=".35"/>
-        </g>
+        <div class="w-wallet">
+          <svg viewBox="0 0 300 300">
+            <defs>
+              <linearGradient id="w-wallet" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#D9D3FF" stop-opacity=".78"/>
+                <stop offset=".55" stop-color="#5F6FE0" stop-opacity=".62"/>
+                <stop offset="1" stop-color="#2A3C9E" stop-opacity=".7"/>
+              </linearGradient>
+            </defs>
+            <rect x="46" y="128" width="200" height="124" rx="30" fill="url(#w-wallet)" stroke="#E4E2FF" stroke-opacity=".55" stroke-width="2"/>
+            <path d="M48 152 C 110 142, 190 154, 244 168" fill="none" stroke="#FFFFFF" stroke-opacity=".35" stroke-width="2"/>
+            <path d="M48 232 C 120 240, 180 200, 246 194 L 246 222 Q 246 252 216 252 L 76 252 Q 48 252 48 232 Z" fill="#1E2F8F" opacity=".35"/>
+          </svg>
+        </div>
         <!-- the strap and its button, closing last -->
-        <g class="w-strap">
-          <rect x="196" y="162" width="70" height="52" rx="22" fill="url(#w-wallet)" stroke="#E4E2FF" stroke-opacity=".6" stroke-width="2"/>
-          <circle class="w-btn" cx="234" cy="188" r="12" fill="url(#w-btn)"/>
-        </g>
+        <div class="w-strap">
+          <svg viewBox="0 0 300 300">
+            <rect x="196" y="162" width="70" height="52" rx="22" fill="url(#w-wallet)" stroke="#E4E2FF" stroke-opacity=".6" stroke-width="2"/>
+          </svg>
+          <div class="w-btn">
+            <svg viewBox="0 0 300 300">
+              <defs>
+                <radialGradient id="w-btn" cx=".35" cy=".3" r=".75">
+                  <stop offset="0" stop-color="#FFFFFF"/>
+                  <stop offset=".6" stop-color="#C9D0E6"/>
+                  <stop offset="1" stop-color="#7D86A6"/>
+                </radialGradient>
+              </defs>
+              <circle cx="234" cy="188" r="12" fill="url(#w-btn)"/>
+            </svg>
+          </div>
+        </div>
         <!-- a gleam crossing the glass -->
-        <g clip-path="url(#w-tile-clip)">
-          <rect class="w-sheen" x="110" y="0" width="70" height="300" fill="url(#w-sheen)"/>
-        </g>
-      </g>
-    </svg>
+        <div class="w-clip"><div class="w-sheen"></div></div>
+      </div>
+    </div>
     <p class="w-name">ميزانية الشهر</p>
     <div class="w-tags" dir="rtl"><span>الميزانية</span><span class="x">المصاريف</span></div>
   </div>

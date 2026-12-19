@@ -123,7 +123,7 @@
             </button>
             @if (openCat() === c.categoryId) {
               @if (catDays()[c.categoryId]; as days) {
-                <div class="g-use-days">
+                <div class="x-grow" animate.leave="x-shrink"><div class="g-use-days">
                   @for (d of days; track d.date) {
                     <section class="g-use-day" [attr.aria-label]="label(d.date)">
                       <div class="g-use-dh"><span dir="rtl">{{ label(d.date) }}</span><app-money [value]="d.spent" /></div>
@@ -134,7 +134,7 @@
                       </ul>
                     </section>
                   }
-                </div>
+                </div></div>
               }
             }
           </li>

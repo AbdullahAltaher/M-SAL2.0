@@ -3,7 +3,7 @@
 <div class="xbg" aria-hidden="true">
   <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span>
   @if (home()) {
-    <app-floating-wallet class="xwallet" />
+    <app-floating-wallet class="xwallet" animate.leave="xw-out" />
   }
 </div>
 
@@ -82,5 +82,5 @@
 <app-toast-host />
 <app-sheet-host />
 @if (lock.locked()) {
-  <app-lock-screen (signOut)="signOutFromLock()" />
+  <app-lock-screen animate.leave="lk-out" (signOut)="signOutFromLock()" />
 }

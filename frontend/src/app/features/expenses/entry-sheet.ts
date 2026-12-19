@@ -9,12 +9,15 @@ import { addDays, dayLabel, fullArabicDate, parseDate, shortArabicDate } from '.
 import { AED } from '../../core/util/money';
 import { Icon } from '../../shared/components/icon';
 import { Collapse } from '../../shared/directives/collapse';
-import { Sheets } from '../../shared/sheet/sheets';
+import { SHEET_CLOSE_MS, Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
-import { AFTER_COIN_MS, Gratitude } from '../gratitude/gratitude';
-import { flyCoin } from './coin-flight';
+import { Gratitude, NUMBERS_SEEN_MS } from '../gratitude/gratitude';
+import { flyCoin, untilCoinLands } from './coin-flight';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
+
+/** The coin leaves when the sheet is most of the way down (D-49) */
+const COIN_AFTER_MS = 240;
 
 /**
  * SH-01: a new entry or an edit (SCREENS.md 4.1, M-SAL's openEntrySheet), with fewer steps
@@ -261,7 +264,9 @@ export class EntrySheet implements OnInit {
       : this.api.createEntry(this.store.budgetId() ?? '', body);
     this.sheets.close();
     // a coin from + to the account card, then its numbers count down (DESIGN.md D-10, D-24)
-    if (!editing && body.type === 'EXPENSE') flyCoin(document.querySelector('.xbar .fab'), document.querySelector('app-home-view .g-hero'));
+    if (!editing && body.type === 'EXPENSE') {
+      flyCoin(document.querySelector('.xbar .fab'), document.querySelector('app-home-view .g-hero'), COIN_AFTER_MS);
+    }
     request.then(
       (saved) => this.afterSave(saved, editing, undoable, performance.now() - started),
       (error: ApiError) => void this.entrySheets.retry(body, editing, error.message),
@@ -270,19 +275,21 @@ export class EntrySheet implements OnInit {
 
   private afterSave(saved: Entry, editing: Entry | null, undoable: boolean, waited: number): void {
     this.store.jumpTo(saved);
+    // One thing at a time (D-49): the sheet goes down, the coin lands, then the message
+    const calm = Math.max(untilCoinLands(), SHEET_CLOSE_MS - waited, 0);
     if (!editing) {
       this.store.markFresh(saved.id);
-      // Thanks after every entry added, once the coin has landed (D-42), counted from the tap
-      const delay = saved.type === 'EXPENSE' ? AFTER_COIN_MS : 250;
-      this.gratitude.added(saved.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', saved.amount, Math.max(0, delay - waited));
+      // Thanks after every entry added (D-42), once the numbers have been seen to change
+      this.gratitude.added(saved.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', saved.amount, calm + NUMBERS_SEEN_MS);
     }
     const accName = this.store.accounts().find((a) => a.id === saved.accountId)?.name;
     const label = editing ? 'حُفظ التعديل: ' : saved.type === 'INCOME' ? 'أُضيف دخل: ' : 'أُضيف: ';
-    this.toasts.show(label, {
+    const suffix = this.multi() && accName ? ' · ' + accName : undefined;
+    setTimeout(() => this.toasts.show(label, {
       money: saved.amount,
-      suffix: this.multi() && accName ? ' · ' + accName : undefined,
+      suffix,
       action: undoable ? { label: 'تراجع', run: () => void this.api.purgeEntry(saved.id).then(() => this.store.refresh()) } : undefined,
-    });
+    }), calm);
   }
 
   private setTitle(): void {

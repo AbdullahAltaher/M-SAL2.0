@@ -4,6 +4,7 @@ import { filter } from 'rxjs';
 
 import { ApiError } from '../../core/api/api-error';
 import { BudgetsStore } from '../../core/data/budgets-store';
+import { Boot } from '../../core/boot';
 import { AppStatus } from '../../core/pwa/app-status';
 import { weekdayDate } from '../../core/util/dates';
 import { Icon } from '../../shared/components/icon';
@@ -92,10 +93,13 @@ export class ExpensesLayout {
     });
     // The + sheet and the "more" sheet load while the home screen rests, so the first tap opens
     // them at once (D-45)
-    const warm = setTimeout(() => {
-      void import('./entry-sheet');
-      void import('./menu-sheets');
-    }, 1500);
+    let warm: ReturnType<typeof setTimeout> | undefined;
+    void inject(Boot).gone.then(() => {
+      warm = setTimeout(() => {
+        void import('./entry-sheet');
+        void import('./menu-sheets');
+      }, 300);
+    });
     inject(DestroyRef).onDestroy(() => clearTimeout(warm));
     const onResize = () => this.placePill(true);
     window.addEventListener('resize', onResize, { passive: true });

@@ -47,8 +47,13 @@
   --ar:"IBM Plex Sans Arabic", -apple-system, "Segoe UI", system-ui, sans-serif;
   --num:-apple-system, system-ui, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   --lat:-apple-system, system-ui, "Helvetica Neue", Arial, sans-serif;
-  --ease-out:cubic-bezier(.23,1,.32,1);
-  --ease-ios:cubic-bezier(.32,.72,0,1);
+  /* One calm pace for the whole app (DESIGN.md D-49). Nothing here spends the movement in its
+     first frames: a curve such as (.23,1,.32,1) is 88% done in a third of its time, and looks like a jump */
+  --ease-out:cubic-bezier(.3,.1,.2,1);    /* what comes in */
+  --ease-go:cubic-bezier(.45,.05,.15,1);  /* what goes from one place to another */
+  --ease-fade:cubic-bezier(.4,0,.2,1);    /* what only fades */
+  --ease-leave:cubic-bezier(.4,0,.6,1);   /* what goes out */
+  --ease-ios:cubic-bezier(.32,.72,0,1);   /* what goes on from a finger: it starts at the finger's speed */
 }
 
 @media (prefers-color-scheme: light) {

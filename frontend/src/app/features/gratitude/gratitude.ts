@@ -23,8 +23,8 @@ export type GratitudeCard =
 
 /** How long the card after adding stays (DESIGN.md D-42) */
 export const SHOW_MS = 4500;
-/** After the coin reaches the account card (D-10) */
-export const AFTER_COIN_MS = 950;
+/** After the coin lands (D-10): the numbers are seen to change, then the card (D-49) */
+export const NUMBERS_SEEN_MS = 950;
 const RECENT_KEY = 'msal2.gratitude.recent';
 const RECENT_MAX = 30;
 
@@ -56,7 +56,7 @@ export class Gratitude {
   private key = 0;
 
   /** After an entry is added: "أُضيف 18.00 د.إ", or a note such as "انتهت المراجعة". */
-  added(note: string, amount: string | null, delayMs = AFTER_COIN_MS): void {
+  added(note: string, amount: string | null, delayMs = NUMBERS_SEEN_MS): void {
     void this.load().then((list) => {
       const text = pickText(list, this.recent(), 'added');
       if (!text) return;

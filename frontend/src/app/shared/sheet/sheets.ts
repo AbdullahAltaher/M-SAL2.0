@@ -1,5 +1,8 @@
 import { Injectable, Type, signal } from '@angular/core';
 
+/** How long a sheet takes to go down (ledger.css, ".sheet-back.closing .sheet", and a breath) */
+export const SHEET_CLOSE_MS = 380;
+
 export interface OpenSheet {
   component: Type<unknown>;
   inputs: Record<string, unknown>;

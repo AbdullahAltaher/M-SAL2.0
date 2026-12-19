@@ -29,7 +29,7 @@ import { Icon } from '../../shared/components/icon';
             background: linear-gradient(180deg, var(--x-btn-a), var(--x-btn-b));
             box-shadow: 0 14px 26px -12px rgba(40, 100, 230, .85), inset 0 1px 0 rgba(255, 255, 255, .3); }
     .open:disabled { opacity: .6; }
-    .open { transition: transform .14s var(--ease-out); }
+    .open { transition: transform .3s var(--ease-out); }
     .open:active:not(:disabled) { transform: scale(.97); }
     .out:active { opacity: .5; }
     .out { min-height: 44px; background: none; border: none; color: var(--x-accent-ink); font: 500 15px var(--ar); cursor: pointer; }

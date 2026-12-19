@@ -6,7 +6,8 @@ import { Account, Category, Day, Entry, Home, Stats } from '../../core/api/model
 import { BudgetsStore } from '../../core/data/budgets-store';
 import { showBadge } from '../../core/pwa/app-badge';
 import { Toasts } from '../../shared/toast/toast';
-import { AFTER_COIN_MS, Gratitude } from '../gratitude/gratitude';
+import { Gratitude } from '../gratitude/gratitude';
+import { untilCoinLands } from './coin-flight';
 import { daysWith, recentWith } from './day-lists';
 
 /** What a missing category shows as (R-CAT). */
@@ -23,6 +24,8 @@ interface Extra {
   scope?: string | null;
 }
 const COPY_KEY = 'copy-';
+/** From letting go of a copied row until it has landed and been seen (D-46) */
+const COPY_SEEN_MS = 1200;
 
 /**
  * The Expenses section's state (M-SAL's X and viewModel): the open budget's accounts and
@@ -82,10 +85,21 @@ export class ExpensesStore {
     const accountId = this.accountId();
     if (!accountId) return;
     const load = ++this.homeLoads;
-    const home = await this.api.home(accountId, this.cycleKey());
+    const key = this.cycleKey();
+    const home = await this.api.home(accountId, key);
+    // The numbers change as the coin lands on them, not while it is in the air (D-49)
+    const wait = untilCoinLands();
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    // A later answer is shown already, or another account or cycle was chosen meanwhile
+    if (load < this.homeShown || accountId !== this.accountId() || key !== this.cycleKey()) return;
+    this.homeShown = load;
     // Rows that join or leave the list on screen slide, they do not jump (D-47)
     const now = this.home();
-    if (now?.account.id === home.account.id && now.selected.key === home.selected.key) this.glide(this.recent(), this.recentOf(home));
+    if (now?.account.id === home.account.id && now.selected.key === home.selected.key) {
+      const bars = (h: Home) => [h.pendingCount > 0, !!h.bankBalance].join();
+      if (bars(now) !== bars(home)) this.beforeShift.forEach((run) => run());
+      else this.glide(this.recent(), this.recentOf(home));
+    }
     this.home.set(home);
     this.homeWaiters.forEach((run) => run(load));
     // The messages waiting for review stay on the app icon until reviewed (B-22)
@@ -94,6 +108,7 @@ export class ExpensesStore {
   }
 
   private homeLoads = 0;
+  private homeShown = 0;
   private readonly homeWaiters = new Set<(load: number) => void>();
 
   /**
@@ -388,6 +403,6 @@ export class ExpensesStore {
     this.goTo(made);
     // The thanks card waits until the copy has landed and been seen
     this.gratitude.added(made.type === 'INCOME' ? 'أُضيف دخل' : 'أُضيف', made.amount,
-      Math.max(300, AFTER_COIN_MS + 250 - (performance.now() - started)));
+      Math.max(300, COPY_SEEN_MS - (performance.now() - started)));
   }
 }

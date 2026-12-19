@@ -79,8 +79,8 @@ const IN = 2 * Math.PI * 25;
     svg { display: block; width: 100%; height: 100%; overflow: visible; }
     circle { fill: none; stroke-width: 7; }
     .trk { stroke: var(--x-track); }
-    .arc { stroke-linecap: round; animation: ringIn .9s cubic-bezier(.23, 1, .32, 1) both;
-           transition: stroke-dashoffset .9s cubic-bezier(.33, 1, .68, 1), stroke .3s; }
+    .arc { stroke-linecap: round; animation: ringIn 1.2s cubic-bezier(.3, .1, .2, 1) both;
+           transition: stroke-dashoffset 1.1s cubic-bezier(.4, 0, .2, 1), stroke .3s; }
     .time { stroke: var(--x-accent); }
     .money { stroke: var(--x-inc); animation-delay: .12s; }
     .money.ahead { stroke: var(--x-pace-ahead); }

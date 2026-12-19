@@ -9,15 +9,22 @@ const COIN = `<svg viewBox="0 0 30 30" width="100%" height="100%" aria-hidden="t
 </svg>`;
 
 const SIZE = 30;
-/** From the coin's start until it touches its target, before it fades there */
-export const COIN_LANDS_MS = 640;
+/** The last part of the flight: the coin has landed and sinks in */
+const SINK = 0.2;
+let landsAt = 0;
+
+/** How long until the coin in the air touches its target; 0 when none is flying */
+export function untilCoinLands(): number {
+  return Math.max(0, landsAt - performance.now());
+}
 
 /**
- * After saving an expense (DESIGN.md D-10, D-24): a coin flies from the + button to the account
- * card in an arc, spinning, in 0.9s. Nothing flies with "reduce motion" (D-27), or when either
- * end is not on screen. Says whether it flew.
+ * After saving an expense (DESIGN.md D-10, D-24, D-49): a coin leaves the + button and goes to the
+ * account card in one round curve, gathering speed and slowing down again, then sinks in. Nothing
+ * flies with "reduce motion" (D-27), or when either end is not on screen. Says whether it flew;
+ * what follows it (the numbers, the message, the thanks) waits for `untilCoinLands`.
  */
-export function flyCoin(from: Element | null, to: Element | null): boolean {
+export function flyCoin(from: Element | null, to: Element | null, delay = 0): boolean {
   if (!from || !to || typeof document === 'undefined') return false;
   if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   const a = from.getBoundingClientRect();
@@ -27,7 +34,7 @@ export function flyCoin(from: Element | null, to: Element | null): boolean {
   const coin = document.createElement('div');
   coin.className = 'coin-flight';
   coin.innerHTML = COIN;
-  coin.style.cssText = `position:fixed;left:0;top:0;width:${SIZE}px;height:${SIZE}px;z-index:90;pointer-events:none`;
+  coin.style.cssText = `position:fixed;left:0;top:0;width:${SIZE}px;height:${SIZE}px;z-index:90;pointer-events:none;will-change:transform`;
   document.body.appendChild(coin);
 
   const x0 = a.left + a.width / 2 - SIZE / 2;
@@ -35,20 +42,27 @@ export function flyCoin(from: Element | null, to: Element | null): boolean {
   // lands on the card's big number, which sits on its left in a right-to-left page
   const x1 = b.left + b.width * 0.25 - SIZE / 2;
   const y1 = b.top + b.height * 0.5 - SIZE / 2;
-  // the arc's top: above both ends, leaning toward the start
-  const xm = (x0 + x1) / 2 + 60;
-  const ym = Math.min(y0, y1) - 70;
+  // the point the curve bends toward: above both ends, leaning toward the start
+  const xc = (x0 + x1) / 2 + 70;
+  const yc = Math.min(y0, y1) - 90;
+  const duration = Math.min(1350, Math.max(1050, 900 + Math.hypot(x1 - x0, y1 - y0)));
 
-  const at = (x: number, y: number, s: number, r: number) => `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`;
-  coin.animate(
-    [
-      { transform: at(x0, y0, 0.5, 0), opacity: 0 },
-      { transform: at(x0, y0 - 24, 1, 60), opacity: 1, offset: 0.15 },
-      { transform: at(xm, ym, 1.15, 220), opacity: 1, offset: 0.55 },
-      { transform: at(x1, y1, 0.7, 380), opacity: 1, offset: 0.92 },
-      { transform: at(x1, y1, 0.4, 400), opacity: 0 },
-    ],
-    { duration: 900, easing: 'cubic-bezier(.4, 0, .2, 1)' },
-  ).finished.finally(() => coin.remove());
+  // Drawn point by point: a few keyframes with straight lines between them make corners
+  const frames: Keyframe[] = [];
+  const steps = 48;
+  for (let i = 0; i <= steps; i++) {
+    const p = i / steps;
+    const way = Math.min(1, p / (1 - SINK));
+    const u = (1 - Math.cos(Math.PI * way)) / 2;
+    const x = (1 - u) ** 2 * x0 + 2 * u * (1 - u) * xc + u * u * x1;
+    const y = (1 - u) ** 2 * y0 + 2 * u * (1 - u) * yc + u * u * y1;
+    const sink = p <= 1 - SINK ? 0 : soft((p - 1 + SINK) / SINK);
+    const scale = 0.55 + 0.5 * Math.sin(Math.PI * Math.min(0.8, way * 0.8)) - 0.35 * sink;
+    frames.push({ offset: p, opacity: soft(Math.min(1, p / 0.14)) * (1 - sink), transform: `translate(${x}px, ${y}px) scale(${scale}) rotate(${u * 300}deg)` });
+  }
+  landsAt = performance.now() + delay + duration * (1 - SINK);
+  coin.animate(frames, { duration, delay, fill: 'both' }).finished.catch(() => undefined).finally(() => coin.remove());
   return true;
 }
+
+const soft = (k: number) => k * k * (3 - 2 * k);

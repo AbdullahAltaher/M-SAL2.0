@@ -38,6 +38,6 @@ export class Collapse {
     this.timer = setTimeout(() => {
       el.classList.remove('anim');
       if (open) el.style.height = 'auto';
-    }, 260);
+    }, 420);
   }
 }

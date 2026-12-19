@@ -2,8 +2,11 @@ import { DestroyRef, ElementRef, Injector, afterNextRender, inject } from '@angu
 
 import { ExpensesStore } from './expenses-store';
 
-/** What moves when a row joins or leaves a list: the rows, the days' headings, and what is under them */
-const MOVING = 'li.x-row, .x-dayhead, .g-salary';
+/**
+ * What moves when a row joins or leaves a list: the rows, the days' headings, and what is under
+ * them; and on the home screen its cards, when a bar above them or the days strip comes or goes
+ */
+const MOVING = 'li.x-row, .x-dayhead, .g-salary, .g-pending, .bd-bar, app-day-strip, app-home-view > .g-hero, app-home-view > .g-acctrow, app-home-view > .g-daily';
 const GLIDE_MS = 460;
 const GLIDE_EASE = 'cubic-bezier(.32,.72,0,1)';
 
@@ -13,10 +16,10 @@ const onScreen = (top: number, height: number) => top + height > -80 && top < wi
 
 /**
  * The rows make room for a copy, and close up after a delete or an undo, by sliding (D-46, D-47):
- * called by a view that lists entries. The old places are measured just before the list changes, and each row
+ * called by a view that lists entries, which may also call what it returns before its own changes. The old places are measured just before the list changes, and each row
  * slides from there by transform only. A row already on its way goes on from where it is.
  */
-export function glideRows(): void {
+export function glideRows(): () => void {
   const root = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   const store = inject(ExpensesStore);
   const injector = inject(Injector);
@@ -25,10 +28,11 @@ export function glideRows(): void {
   const beforeShift = () => {
     if (!canAnimate(root)) return;
     const old = new Map([...root.querySelectorAll<HTMLElement>(MOVING)].map((el) => [el, el.getBoundingClientRect()]));
+    const strip = root.querySelector('.ds')?.scrollLeft ?? 0;
     afterNextRender(() => {
       for (const [el, was] of old) {
         if (!el.isConnected) {
-          if (!el.dataset['swept'] && onScreen(was.top, was.height)) fadeAway(root, el, was);
+          if (!el.dataset['swept'] && onScreen(was.top, was.height)) fadeAway(root, el, was, strip);
           continue;
         }
         running.get(el)?.cancel();
@@ -49,11 +53,12 @@ export function glideRows(): void {
     if (key && store.cameBack.delete(key)) {
       el.querySelector('.x-front')?.animate([{ transform: `translateX(${at.width + 16}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE });
     } else if (!key || !(store.isCopying(key) || el.classList.contains('fresh'))) {
-      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.23,1,.32,1)' });
+      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 440, easing: 'cubic-bezier(.3,.1,.2,1)' });
     }
   };
   store.beforeShift.add(beforeShift);
   inject(DestroyRef).onDestroy(() => store.beforeShift.delete(beforeShift));
+  return beforeShift;
 }
 
 /** A layer over the rows and under the header and the bottom bar, at a place on the screen */
@@ -68,10 +73,13 @@ function layer(near: Element, at: DOMRect): HTMLElement {
 }
 
 /** A row that left the list (the fifth on the home screen, an undone copy), or a day's heading, fades where it was */
-function fadeAway(near: Element, row: HTMLElement, at: DOMRect): void {
+function fadeAway(near: Element, row: HTMLElement, at: DOMRect, strip = 0): void {
   const ghost = layer(near, at);
   ghost.appendChild(row.querySelector('.x-front')?.cloneNode(true) ?? row.cloneNode(true));
-  ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 200, easing: 'ease-out', fill: 'forwards' })
+  // the days strip stays at the days it was showing
+  const days = ghost.querySelector('.ds');
+  if (days) days.scrollLeft = strip;
+  ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 280, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' })
     .finished.catch(() => undefined).finally(() => ghost.remove());
 }
 

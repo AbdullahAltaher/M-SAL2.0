@@ -113,7 +113,7 @@ describe('CountTo (D-10)', () => {
     expect(el()).toBe('100');
     fixture.componentInstance.value.set(75);
     fixture.detectChanges();
-    await new Promise((r) => setTimeout(r, 1100));
+    await new Promise((r) => setTimeout(r, 1300));
     fixture.detectChanges();
     expect(el()).toBe('75');
   });

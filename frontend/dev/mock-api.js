@@ -74,6 +74,13 @@ const summary = {
   remaining: '1759.50', spentToday: '18.00', progress: 0.41, daysElapsed: 8, totalDays: 30, daysLeft: 23, startOfToday: '1777.50',
   todayBudget: '77.28', canSpendToday: '59.28', overToday: '0.00', tomorrow: '76.50', dailyAverage: '155.06', over: false, entryCount: 23,
 };
+// An expense added changes the figures, so the numbers have somewhere to count to
+const spend = (e) => {
+  const by = (key, n) => (summary[key] = (Number(summary[key]) + n).toFixed(2));
+  const n = e.type === 'EXPENSE' ? Number(e.amount) : 0;
+  by('spent', n); by('remaining', -n); by('spentToday', n); by('canSpendToday', -n);
+  summary.progress = Number(summary.spent) / Number(summary.budget);
+};
 const cycle = { id: 'cy1', startDate: '2026-11-01', expectedNextSalaryDate: '2026-12-01', lastDay: null, isOpen: true };
 // an earlier, closed cycle, to try the cycle arrows (?cycle=cy0)
 const cycle0 = { id: 'cy0', startDate: '2026-10-01', expectedNextSalaryDate: '2026-11-01', lastDay: '2026-10-31', isOpen: false };
@@ -149,6 +156,7 @@ const routes = [
   ['POST', /^\/budgets\/b1\/entries$/, (url, data) => {
     const e = { ...entry('e' + Date.now(), Number(data.amount).toFixed(2), data.name, data.categoryId, data.entryDate, data.type), cycleKey: 'cy1' };
     mock.entries.unshift(e);
+    spend(e);
     return [e, 201];
   }],
   ['GET', /\/pending-entries$/, () => mock.pending],
@@ -158,6 +166,7 @@ const routes = [
     mock.pending = mock.pending.filter((x) => x.id !== m[1]);
     const e = { ...entry('e' + Date.now(), p.amount, data.name, data.categoryId, data.entryDate ?? p.entryDate), cycleKey: 'cy1' };
     mock.entries.unshift(e);
+    spend(e);
     return [e, 201];
   }],
   ['DELETE', /^\/entries\/(\w+)$/, (url, data, m) => {

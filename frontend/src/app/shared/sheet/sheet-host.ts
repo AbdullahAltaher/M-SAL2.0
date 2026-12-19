@@ -1,10 +1,11 @@
 import { DOCUMENT, NgComponentOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, afterNextRender, effect, inject, signal, untracked, viewChild } from '@angular/core';
 
-import { Sheets } from './sheets';
+import { SHEET_CLOSE_MS, Sheets } from './sheets';
 
-const OPEN_MS = 400;
-const CLOSE_MS = 260;
+/** As in ledger.css, ".sheet" */
+const OPEN_MS = 500;
+const SWAP_MS = 420;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -20,7 +21,7 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
   template: `
     @if (sheets.current(); as s) {
       <div class="sheet-back" [class.on]="on()" [class.settled]="settled()" [class.closing]="sheets.closing()"
-           [class.drag]="dragging()" (click)="backdrop($event)" #back>
+           [class.drag]="dragging()" [class.flung]="flung()" (click)="backdrop($event)" #back>
         <div class="sheet" role="dialog" aria-modal="true" [attr.aria-label]="s.title()" tabindex="-1" #sheet>
           <div class="sheet-grab" aria-hidden="true" (pointerdown)="dragStart($event)" (pointermove)="dragMove($event)"
                (pointerup)="dragEnd($event, false)" (pointercancel)="dragEnd($event, true)"></div>
@@ -45,6 +46,8 @@ export class SheetHost {
   protected readonly on = signal(false);
   protected readonly settled = signal(false);
   protected readonly dragging = signal(false);
+  protected readonly flung = signal(false);
+  private readonly injector = inject(Injector);
 
   private readonly back = viewChild<ElementRef<HTMLElement>>('back');
   private readonly sheet = viewChild<ElementRef<HTMLElement>>('sheet');
@@ -60,6 +63,11 @@ export class SheetHost {
     effect(() => {
       const s = this.sheets.current();
       if (!s || this.sheets.closing()) return;
+      if (untracked(this.on)) {
+        this.swap();
+        return;
+      }
+      this.flung.set(false);
       this.opener = this.document.activeElement;
       this.on.set(false);
       this.settled.set(false);
@@ -83,8 +91,50 @@ export class SheetHost {
         if (this.opener instanceof HTMLElement && this.document.contains(this.opener)) {
           this.opener.focus({ preventScroll: true });
         }
-      }, reducedMotion() ? 140 : CLOSE_MS);
+      }, reducedMotion() ? 140 : SHEET_CLOSE_MS);
     });
+  }
+
+  /**
+   * A sheet opened from another one (such as "الفئات" from "المزيد") takes its place: the panel
+   * stays, goes to the new height, and the old content fades into the new, instead of changing in one frame.
+   */
+  private swap(): void {
+    const sheet = this.sheet()?.nativeElement;
+    if (!sheet || typeof sheet.animate !== 'function') return;
+    const from = sheet.offsetHeight;
+    const old = reducedMotion() ? null : this.picture(sheet);
+    afterNextRender(() => {
+      sheet.scrollTop = 0;
+      sheet.focus({ preventScroll: true });
+      if (!old) return;
+      sheet.appendChild(old);
+      old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' })
+        .finished.catch(() => undefined).finally(() => old.remove());
+      const to = sheet.offsetHeight;
+      if (Math.abs(to - from) > 1) {
+        sheet.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: SWAP_MS, easing: 'cubic-bezier(.45,.05,.15,1)' });
+      }
+      for (const part of sheet.querySelectorAll('.sheet-title, .sheet-body')) {
+        part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SWAP_MS - 60, delay: 60, fill: 'backwards', easing: 'cubic-bezier(.4,0,.2,1)' });
+      }
+    }, { injector: this.injector });
+  }
+
+  /** What the sheet shows now, as a still picture over the same place */
+  private picture(sheet: HTMLElement): HTMLElement {
+    const layer = this.document.createElement('div');
+    layer.setAttribute('aria-hidden', 'true');
+    layer.inert = true;
+    layer.style.cssText = `position:absolute;inset:0 0 auto;height:${sheet.clientHeight}px;overflow:hidden;pointer-events:none`;
+    for (const part of sheet.querySelectorAll<HTMLElement>('.sheet-title, .sheet-body')) {
+      const copy = part.cloneNode(true) as HTMLElement;
+      const at = part.getBoundingClientRect();
+      const box = sheet.getBoundingClientRect();
+      copy.style.cssText = `position:absolute;margin:0;left:${at.left - box.left}px;top:${at.top - box.top}px;width:${at.width}px;height:${at.height}px`;
+      layer.appendChild(copy);
+    }
+    return layer;
   }
 
   protected backdrop(event: MouseEvent): void {
@@ -133,7 +183,9 @@ export class SheetHost {
       void sheet.offsetHeight;
       sheet.style.transform = '';
     }
-    if (!cancelled && (dy > height * 0.3 || (this.velocity > 0.6 && dy > 8))) this.sheets.close();
-    else this.back()?.nativeElement.style.removeProperty('--dim');
+    if (!cancelled && (dy > height * 0.3 || (this.velocity > 0.6 && dy > 8))) {
+      this.flung.set(true);
+      this.sheets.close();
+    } else this.back()?.nativeElement.style.removeProperty('--dim');
   }
 }

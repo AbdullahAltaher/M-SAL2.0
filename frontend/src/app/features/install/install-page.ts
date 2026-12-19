@@ -46,7 +46,7 @@ import { FloatingWallet } from '../../shared/components/floating-wallet';
     @keyframes pulse { 50% { transform: scale(1.12); } }
     .why { color: var(--x-muted); font: 400 14px/1.6 var(--ar); text-align: center; margin: 0; }
     .go:active { transform: scale(.97); }
-    .go { transition: transform .14s var(--ease-out); width: 100%; min-height: 50px; border-radius: 999px; border: 1px solid var(--x-line); background: var(--x-field);
+    .go { transition: transform .3s var(--ease-out); width: 100%; min-height: 50px; border-radius: 999px; border: 1px solid var(--x-line); background: var(--x-field);
           color: var(--x-text); font: 600 16px var(--ar); cursor: pointer; }
   `,
   template: `

@@ -2,12 +2,12 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 
 import { formatMoney } from '../../core/util/money';
 
-const DURATION = 900;
+const DURATION = 1100;
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
  * A number that counts to its new value instead of jumping (DESIGN.md D-10, D-24): when the
- * amount changes it runs there in 0.9s, slowing at the end, with a small pulse. The first value
+ * amount changes it runs there in 1.1s, starting and ending softly, with a small pulse. The first value
  * shows at once, and with "reduce motion" every value does (D-27).
  */
 @Component({
@@ -17,8 +17,8 @@ const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(pref
   host: { '[class.bump]': 'bump()' },
   styles: `
     :host { display: inline-block; font-variant-numeric: tabular-nums; }
-    :host(.bump) { animation: countBump .45s cubic-bezier(.23, 1, .32, 1); }
-    @keyframes countBump { 40% { transform: scale(1.08); } }
+    :host(.bump) { animation: countBump .9s ease-in-out; }
+    @keyframes countBump { 40% { transform: scale(1.04); } }
   `,
 })
 export class CountTo {
@@ -55,11 +55,11 @@ export class CountTo {
     this.stop();
     this.bump.set(false);
     requestAnimationFrame(() => this.bump.set(true));
-    this.timer = setTimeout(() => this.bump.set(false), 500);
+    this.timer = setTimeout(() => this.bump.set(false), 950);
     const start = performance.now();
     const step = (now: number) => {
       const k = Math.min(1, (now - start) / DURATION);
-      const eased = 1 - Math.pow(1 - k, 3);
+      const eased = k * k * (3 - 2 * k);
       this.shown.set(k === 1 ? to : Math.round((from + (to - from) * eased) * 100) / 100);
       if (k < 1) this.frame = requestAnimationFrame(step);
     };

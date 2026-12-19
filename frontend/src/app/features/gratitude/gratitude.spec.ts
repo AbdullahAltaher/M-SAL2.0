@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { AFTER_COIN_MS, Gratitude, GratitudeText, SHOW_MS, pickText } from './gratitude';
+import { NUMBERS_SEEN_MS, Gratitude, GratitudeText, SHOW_MS, pickText } from './gratitude';
 import TEXTS from './gratitude-texts.json';
 
 const t = (id: string, type: GratitudeText['type'], short = true, salaryOnly = false): GratitudeText =>
@@ -48,7 +48,7 @@ describe('Thanks after adding (DESIGN.md D-42)', () => {
       // the texts' own file, loaded on first use
       await g['load']();
       g.added('أُضيف', '18.00');
-      await settle(AFTER_COIN_MS - 50);
+      await settle(NUMBERS_SEEN_MS - 50);
       expect(g.card()).toBeNull();
       await settle(100);
       const card = g.card();

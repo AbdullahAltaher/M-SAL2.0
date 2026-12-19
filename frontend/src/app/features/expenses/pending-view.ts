@@ -12,7 +12,7 @@ import { MoneyView } from '../../shared/components/money';
 import { Toasts } from '../../shared/toast/toast';
 import { Gratitude } from '../gratitude/gratitude';
 import { BankDiffBar } from './bank-diff-bar';
-import { COIN_LANDS_MS, flyCoin } from './coin-flight';
+import { flyCoin, untilCoinLands } from './coin-flight';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 import { cleanMerchant } from './pending-label';
@@ -28,7 +28,7 @@ const TAKEOFF_MS = 140;
 /** The home page's way in (glass.css "to-home", .52s) and a moment to see it, before the thanks card */
 const HOME_SETTLED_MS = 950;
 /** The longest wait for home's new figures before opening it anyway */
-const HOME_WAIT_MS = 700;
+const HOME_WAIT_MS = 1300;
 
 const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -87,7 +87,7 @@ export interface CardDone {
       }
     </div>
     @if (dating()) {
-      <div class="g-dchips pc-dates" role="group" aria-label="اليوم">
+      <div class="x-grow" animate.leave="x-shrink"><div class="g-dchips pc-dates" role="group" aria-label="اليوم">
         <button class="g-dchip" type="button" [attr.aria-pressed]="date() === today()" (click)="setDate(today())">اليوم</button>
         <button class="g-dchip" type="button" [attr.aria-pressed]="date() === yesterday()" (click)="setDate(yesterday())">أمس</button>
         <label class="g-dchip" [attr.data-on]="otherDate() ? '1' : '0'">
@@ -95,41 +95,41 @@ export interface CardDone {
           <input #dateField class="g-date-in" type="date" dir="ltr" aria-label="تاريخ آخر" [value]="date()"
                  (click)="openPicker(dateField)" (change)="setDate(dateField.value)">
         </label>
-      </div>
+      </div></div>
     }
     @if (picking()) {
-      <div class="g-chips pc-cats" role="group" aria-label="الفئة">
+      <div class="x-grow" animate.leave="x-shrink"><div class="g-chips pc-cats" role="group" aria-label="الفئة">
         @for (c of categories(); track c.id) {
           <button class="g-fchip" type="button" [attr.aria-pressed]="c.id === categoryId()" (click)="pick(c.id)">
             <span class="e" aria-hidden="true">{{ c.emoji }}</span><span dir="rtl">{{ c.name }}</span>
           </button>
         }
-      </div>
+      </div></div>
     }
     @if (canRemember()) {
-      <div class="pc-remember">
+      <div class="x-grow" animate.leave="x-shrink"><div class="pc-remember">
         <span class="pc-rl" dir="rtl">تذكّر هذه الجهة<small>المرة القادمة تُقترح {{ cat()?.name }}</small></span>
         <button class="st-switch" type="button" role="switch" [attr.aria-checked]="remember()" aria-label="تذكّر هذه الجهة"
                 (click)="remember.set(!remember())"></button>
-      </div>
+      </div></div>
     }
 
     <input #nameField class="field g-field pc-name" type="text" [attr.dir]="name() ? 'auto' : 'rtl'" enterkeyhint="done" autocomplete="off"
            placeholder="الوصف: ريوق، غداء…" aria-label="الوصف" maxlength="200" [class.bad]="bad()"
            [value]="name()" (input)="setName(nameField.value)" (keydown.enter)="$event.preventDefault(); nameField.blur()">
     @if (suggestions().length) {
-      <div class="g-chips pc-sugg" role="group" aria-label="اقتراحات الوصف">
+      <div class="x-grow" animate.leave="x-shrink"><div class="g-chips pc-sugg" role="group" aria-label="اقتراحات الوصف">
         @for (s of suggestions(); track s) {
           <button class="g-fchip" type="button" [attr.aria-pressed]="name() === s" (click)="setName(s)"><span dir="auto">{{ s }}</span></button>
         }
-      </div>
+      </div></div>
     }
 
     <button class="pc-smstog" type="button" [attr.aria-expanded]="showText()" (click)="showText.set(!showText())">
       <app-icon name="message" [size]="16" /><span dir="rtl">نص الرسالة</span><app-icon name="chevD" [size]="14" [sw]="2.4" />
     </button>
     @if (showText()) {
-      <p class="pc-sms" dir="ltr">{{ entry().smsText }}</p>
+      <div class="x-grow" animate.leave="x-shrink"><p class="pc-sms" dir="ltr">{{ entry().smsText }}</p></div>
     }
 
     @if (hint()) {
@@ -365,8 +365,6 @@ export class PendingView {
   protected readonly reviewed = signal(false);
   /** Approved on this visit: the thanks card comes once, after the last request (D-42) */
   private approved: Entry[] = [];
-  /** When the coin in the air lands on the home tab */
-  private landsAt = 0;
   private left = false;
   /** The last request is done and home is next: the thanks card speaks, not a message */
   private closing = false;
@@ -408,7 +406,7 @@ export class PendingView {
   /** The coin flies to the home tab, where the account card is (D-10), for this account */
   protected onTakeoff(card: PendingEntry, button: Element): void {
     if (card.accountId !== this.store.accountId()) return;
-    if (flyCoin(button, document.querySelector('.xbar a.xi'))) this.landsAt = performance.now() + COIN_LANDS_MS;
+    flyCoin(button, document.querySelector('.xbar a.xi'));
   }
 
   /**
@@ -469,12 +467,8 @@ export class PendingView {
       if (this.closing) return;
       if (entry) this.toasts.show('أُضيف: ', { money: entry.amount });
       else this.toasts.show('تم التجاهل');
-    }, this.untilLanding());
+    }, untilCoinLands());
     if (home) void this.goHome(done.id, home, entry);
-  }
-
-  private untilLanding(): number {
-    return Math.max(0, this.landsAt - performance.now());
   }
 
   /**
@@ -483,7 +477,7 @@ export class PendingView {
    * its words until then, instead of emptying in one frame.
    */
   private async goHome(last: string, home: Promise<void>, entry: Entry | undefined): Promise<void> {
-    await Promise.all([home, new Promise((r) => setTimeout(r, this.untilLanding()))]);
+    await Promise.all([home, new Promise((r) => setTimeout(r, untilCoinLands()))]);
     const rest = (this.list() ?? []).filter((p) => p.id !== last);
     // A message pasted meanwhile (B-23) keeps the page open
     if (rest.length) {

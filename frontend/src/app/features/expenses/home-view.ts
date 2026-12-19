@@ -73,8 +73,11 @@ export class HomeView {
     };
   });
 
+  /** The cards slide for what comes or goes above them */
+  private readonly makeRoom: () => void;
+
   constructor() {
-    glideRows();
+    this.makeRoom = glideRows();
     effect(() => {
       this.store.changed();
       const want = this.daysOpen() || !!this.store.day();
@@ -101,6 +104,7 @@ export class HomeView {
   }
 
   protected toggleDays(): void {
+    this.makeRoom();
     this.daysOpen.update((open) => !open);
   }
 

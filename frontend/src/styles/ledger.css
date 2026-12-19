@@ -49,7 +49,7 @@ header.top{
 .icon-btn{
   background:none;border:none;color:var(--sec);
   font:400 19px/1 var(--ar);padding:6px 8px;border-radius:8px;cursor:pointer;
-  transition:transform .12s cubic-bezier(.23,1,.32,1), color .12s;
+  transition:transform .3s var(--ease-out), color .3s;
 }
 .icon-btn:active{transform:scale(.96);color:var(--ink)}
 .rows{list-style:none;margin-top:6px}
@@ -62,7 +62,7 @@ header.top{
   flex:none;width:22px;height:22px;border-radius:50%;
   border:1.5px solid var(--sec);background:none;cursor:pointer;
   display:grid;place-items:center;
-  transition:transform .12s cubic-bezier(.23,1,.32,1), background .15s, border-color .15s;
+  transition:transform .3s var(--ease-out), background .3s, border-color .3s;
 }
 .toggle:active{transform:scale(.96)}
 .toggle.done{background:var(--green);border-color:var(--green)}
@@ -103,7 +103,7 @@ header.top{
   background:var(--surface);
   border:1px solid var(--border);
   color:var(--ink);font:500 15px var(--ar);
-  transition:transform .12s cubic-bezier(.23,1,.32,1), background .12s, color .12s;
+  transition:transform .3s var(--ease-out), background .3s, color .3s;
 }
 .pill:active{transform:scale(.97)}
 .pill.primary{
@@ -164,7 +164,7 @@ select.field{background-image:var(--chev);background-repeat:no-repeat;background
 .ab:disabled{opacity:.35;cursor:default}
 .ab:active:not(:disabled){transform:scale(.96)}
 .x-none{color:var(--sec);text-align:center;padding:18px 0;font:400 15px var(--ar)}
-.fab{position:fixed;z-index:20;right:calc(16px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;background:var(--green);color:var(--on-green);border:none;font:400 32px/1 var(--num);cursor:pointer;box-shadow:0 6px 18px rgba(36,35,31,.28);transition:transform .12s cubic-bezier(.23,1,.32,1)}
+.fab{position:fixed;z-index:20;right:calc(16px + env(safe-area-inset-right));bottom:calc(18px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;background:var(--green);color:var(--on-green);border:none;font:400 32px/1 var(--num);cursor:pointer;box-shadow:0 6px 18px rgba(36,35,31,.28);transition:transform .3s var(--ease-out)}
 .fab:active{transform:scale(.94)}
 .fab:focus-visible{outline-offset:3px}
 .toast-host{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom));z-index:70;width:min(92vw,420px);pointer-events:none}
@@ -175,14 +175,16 @@ select.field{background-image:var(--chev);background-repeat:no-repeat;background
 .t-act{background:none;border:none;color:var(--brass);font:700 15px var(--ar);cursor:pointer;padding:6px}
 /* bottom sheets */
 .sheet-back{position:fixed;left:0;right:0;top:0;bottom:0;z-index:60;display:flex;align-items:flex-end;justify-content:center}
-.sheet-back::before{content:"";position:absolute;inset:0;background:rgba(20,19,16,.5);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);opacity:0;transition:opacity 400ms cubic-bezier(.32,.72,0,1)}
+.sheet-back::before{content:"";position:absolute;inset:0;background:rgba(20,19,16,.5);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);opacity:0;transition:opacity 500ms var(--ease-fade)}
 .sheet-back.on::before{opacity:var(--dim,1)}
 .sheet-back.drag::before{transition:none}
-.sheet-back.closing::before{opacity:0;transition-duration:240ms}
-.sheet{position:relative;width:100%;max-width:560px;max-height:94%;background:var(--bg);border:1px solid var(--border);border-bottom:none;border-radius:18px 18px 0 0;padding:12px 16px calc(14px + env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;transform:translateY(100%);transition:transform 400ms cubic-bezier(.32,.72,0,1)}
+.sheet-back.closing::before{opacity:0;transition-duration:360ms}
+.sheet{position:relative;width:100%;max-width:560px;max-height:94%;background:var(--bg);border:1px solid var(--border);border-bottom:none;border-radius:18px 18px 0 0;padding:12px 16px calc(14px + env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;transform:translateY(100%);transition:transform 500ms var(--ease-out)}
 .sheet-back.on .sheet{transform:translateY(calc(-1 * var(--lift,0px)))}
 .sheet-back.drag .sheet{transition:none}
-.sheet-back.closing .sheet{transform:translateY(100%);transition-duration:240ms}
+.sheet-back.closing .sheet{transform:translateY(100%);transition:transform 360ms var(--ease-leave)}
+/* let go by the finger: it goes on at its speed */
+.sheet-back.closing.flung .sheet{transition-timing-function:var(--ease-ios)}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .sheet-title{font:600 18px var(--ar)}
 .flabel{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font:500 15px var(--ar);color:var(--sec)}

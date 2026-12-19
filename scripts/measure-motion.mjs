@@ -1,50 +1,104 @@
-// Records the approve motion of the review page frame by frame, in a hidden Edge at full speed (the
-// built-in browser may draw only a few frames a second). Needs `ng serve` on 4200; all data is the
-// mock's (frontend/dev/mock-api.js). Writes one JPG per frame and log.txt to the temp folder.
-//   node scripts/measure-motion.mjs <label> <requests 1-3> <server delay ms> [fail]
+// Records a motion of the app frame by frame, in a hidden Edge at full speed (the built-in browser
+// may draw only a few frames a second). Needs `ng serve` on 4200; all data is the mock's
+// (frontend/dev/mock-api.js). Writes the frames, log.txt and sheet.html (the frames side by side)
+// to the temp folder, and prints what moved.
+//   node scripts/measure-motion.mjs <scenario> [server delay ms] [frames to show, such as 0,200,400]
+//   scenarios: add, approve, approve3, approve-fail, more, swap, menu, days, pick, tab, section, stats, sheet-close
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [label = 'run', n = '1', delay = '250', fail] = process.argv.slice(2);
-const S = join(tmpdir(), 'msal2-motion');
+const [name = 'add', delay = '250', at = '0,150,300,450,600,800,1000,1200,1500,1800,2200,2600'] = process.argv.slice(2);
+const approve = (n, fail = '') => ({ go: '/expenses/home', before: `__mock.pending=__mock.pending.slice(0,${n}); __mock.pending.forEach(p=>p.categoryId='c-food');
+  q('.g-pending').click(); await wait(2000); all('app-pending-card').forEach(c=>c.querySelector('.pc-sugg button')?.click()); await wait(600); ${fail}`, run: `q('.pc-acts .primary').click()` });
+const more = `all('.xbar .xi').at(-1).click()`;
+const SCENARIOS = {
+  add: { go: '/expenses/home', before: `__mock.pending=[]; __mock.bankBalance=null; q('.fab').click(); await wait(1200); all('.es-key')[1].click(); all('.es-cats button').find(b=>b.textContent.includes('أكل')).click(); await wait(900);
+    q('.es-sugg button').click(); await wait(500); `, run: `q('.g-save').click()` },
+  approve: approve(1), approve3: approve(3), 'approve-fail': approve(3, '__mock.failNext=true;'),
+  more: { go: '/expenses/home', run: more },
+  swap: { go: '/expenses/home', before: more + `; await wait(1200);`, run: `all('.g-mrow')[1].click()` },
+  'sheet-close': { go: '/expenses/home', before: more + `; await wait(1200);`, run: `q('.sheet-x').click()` },
+  menu: { go: '/expenses/home', run: `q('.who').click(); setTimeout(()=>q('.who').click(),900)` },
+  days: { go: '/expenses/home', run: `scrollTo(0,200); q('.day-tog').click(); setTimeout(()=>q('.day-tog').click(),1400)` },
+  pick: { go: '/expenses/pending', run: `q('.pc-chip').click(); setTimeout(()=>q('.pc-chip').click(),1200)` },
+  tab: { go: '/expenses/home', run: `all('.xbar a.xi')[1].click(); setTimeout(()=>all('.xbar a.xi')[0].click(),1200)` },
+  section: { go: '/expenses/home', run: `all('.tab')[0].click(); setTimeout(()=>all('.tab')[1].click(),1400)` },
+  stats: { go: '/expenses/stats', before: `q('.g-use-hit').scrollIntoView({block:'center'}); await wait(300);`, run: `q('.g-use-hit').click(); setTimeout(()=>q('.g-use-hit').click(),1600)` },
+};
+const sc = SCENARIOS[name];
+if (!sc) throw new Error('scenarios: ' + Object.keys(SCENARIOS).join(', '));
+
+const ROOT = join(tmpdir(), 'msal2-motion');
+const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const port = 9300 + Math.floor(Math.random() * 500);
-const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless=new', '--remote-debugging-port=' + port,
-  '--user-data-dir=' + S + '/edge-' + port, '--no-first-run', '--window-size=375,812', 'about:blank'], { stdio: 'ignore' });
+const edge = spawn(EDGE, ['--headless=new', '--remote-debugging-port=' + port, '--user-data-dir=' + join(ROOT, 'edge-' + port), '--no-first-run',
+  '--window-size=375,812', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let target;
-for (let i = 0; i < 50 && !target; i++) { await sleep(200); try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page'); } catch {} }
-const ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
-let id = 0; const wait = new Map(); const shots = [];
-ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); }
-  if (d.method === 'Page.screencastFrame') { shots.push([d.params.metadata.timestamp * 1000, d.params.data]); send('Page.screencastFrameAck', { sessionId: d.params.sessionId }); } };
-const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-const run = async (expression) => { const r = await send('Runtime.evaluate', { expression: `(async()=>{${expression}})()`, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) console.log('ERR', JSON.stringify(r.result.exceptionDetails).slice(0, 600)); return r.result.result?.value; };
-await send('Page.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
-await send('Page.navigate', { url: 'http://localhost:4200/login' }); await sleep(5000);
-await run(`window.__mockGo='/expenses/home'; await import('/dev/mock-api.js?'+Date.now()); await new Promise(r=>setTimeout(r,2500));
- __mock.delay=${delay}; __mock.pending=__mock.pending.slice(0,${n}); __mock.pending.forEach(p=>p.categoryId='c-food');
- document.querySelector('.g-pending').click(); await new Promise(r=>setTimeout(r,2000));
- document.querySelectorAll('app-pending-card').forEach(c=>c.querySelector('.pc-sugg button')?.click()); await new Promise(r=>setTimeout(r,500)); ${fail ? '__mock.failNext=true;' : ''}`);
-await send('Page.startScreencast', { format: 'jpeg', quality: 60, everyNthFrame: 1 });
+for (let i = 0; i < 50 && !target; i++) {
+  await sleep(200);
+  target = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === 'page'), () => null);
+}
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((r) => (ws.onopen = r));
+let id = 0;
+const waiting = new Map();
+const shots = [];
+ws.onmessage = (m) => {
+  const d = JSON.parse(m.data);
+  if (d.id) { waiting.get(d.id)?.(d); waiting.delete(d.id); }
+  if (d.method === 'Page.screencastFrame') {
+    shots.push([d.params.metadata.timestamp * 1000, d.params.data]);
+    send('Page.screencastFrameAck', { sessionId: d.params.sessionId });
+  }
+};
+const send = (method, params = {}) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+const HELP = `const q=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)], wait=ms=>new Promise(r=>setTimeout(r,ms));`;
+const run = async (code) => {
+  const r = await send('Runtime.evaluate', { expression: `(async()=>{${HELP}${code}})()`, awaitPromise: true, returnByValue: true });
+  if (r.result.exceptionDetails) console.log('ERROR', r.result.exceptionDetails.exception?.description?.slice(0, 500));
+  return r.result.result?.value;
+};
+
+await send('Page.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
+await send('Page.navigate', { url: 'http://localhost:4200/login' });
+await sleep(5000);
+await run(`window.__mockGo='${sc.go}'; await import('/dev/mock-api.js?'+Date.now()); await wait(2500); __mock.delay=${Number(delay)}; ${sc.before ?? ''}`);
+await send('Page.startScreencast', { format: 'jpeg', quality: 70, everyNthFrame: 1 });
 await sleep(200);
-const res = await run(`const t0=performance.now(), wall=Date.now(); const out=[]; let last='', prev=0, longest=0, frames=0;
- const q=s=>document.querySelector(s), o=(e,p)=>e?(+getComputedStyle(e,p).opacity).toFixed(2):'-', y=e=>e?Math.round(e.getBoundingClientRect().top):'-';
- const rec=new Promise(res=>{const f=()=>{const t=Math.round(performance.now()-t0); frames++; longest=Math.max(longest,t-prev); prev=t;
-  const pcs=[...document.querySelectorAll('app-pending-card')], m=document.documentElement.dataset.motion;
-  const s=[location.pathname.split('/').pop(), pcs.map(c=>getComputedStyle(c).display==='none'?'gone':o(c)+'@'+y(c)).join(',')||'-', q('.coin-flight')?'coin '+o(q('.coin-flight'))+'@'+y(q('.coin-flight')):'-',
-   m?m+' '+o(document.documentElement,'::view-transition-old(page)')+'>'+o(document.documentElement,'::view-transition-new(page)'):'-', 'ban '+y(q('.g-pending')), 'hero '+y(q('.g-hero')), q('.g-hero-big')?.textContent||'-',
-   'rows '+[...document.querySelectorAll('.x-row')].map(y).join(','), 'toast '+o(q('.toast')), 'gr '+o(q('.gr-float'))].join(' | ');
-  if(s!==last){out.push(t+' '+s);last=s} if(t<4500)requestAnimationFrame(f);else res()};requestAnimationFrame(f)});
- q('.pc-acts .primary').click(); await rec; return {wall,out,longest,frames};`);
+const res = await run(`const t0=performance.now(), wall=Date.now(), out=[]; let last='', prev=0, longest=0, frames=0;
+  const o=(s,p)=>{const e=q(s);return e?(+getComputedStyle(e,p).opacity).toFixed(2):'-'}, y=s=>{const e=q(s);return e?Math.round(e.getBoundingClientRect().top):'-'};
+  const done=new Promise(r=>{const f=()=>{const t=Math.round(performance.now()-t0); frames++; longest=Math.max(longest,t-prev); prev=t; const c=q('.coin-flight'), m=document.documentElement.dataset.motion;
+    const s=[location.pathname.split('/').pop(), 'cards '+(all('app-pending-card').map(e=>getComputedStyle(e).display==='none'?'gone':(+getComputedStyle(e).opacity).toFixed(2)+'@'+Math.round(e.getBoundingClientRect().top)).join()||'-'),
+      c?'coin '+Math.round(c.getBoundingClientRect().left)+','+y('.coin-flight')+' o'+o('.coin-flight'):'coin -', m?m+' '+(+getComputedStyle(document.documentElement,'::view-transition-new(page)').opacity).toFixed(2):'-',
+      'sheet '+y('.sheet')+' h'+(q('.sheet')?.offsetHeight??'-')+' o'+o('.sheet-body'), 'menu '+o('.who-menu'), 'strip '+o('app-day-strip'), 'hero '+y('.g-hero')+' daily '+y('.g-daily'), q('.g-hero-big')?.textContent||'-',
+      'grow '+(q('.x-grow')?.offsetHeight??'-'), 'toast '+o('.toast'), 'thanks '+o('.gr-float')].join(' | ');
+    if(s!==last){out.push(t+' '+s);last=s} t<4500?requestAnimationFrame(f):r()};requestAnimationFrame(f)});
+  ${sc.run}; await done; return {wall,out,longest,frames};`);
 await send('Page.stopScreencast');
-const dir = S + '/shots/' + label; rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
-for (const [t, d] of shots) { const ms = Math.round(t - res.wall); if (ms >= -50) writeFileSync(`${dir}/${String(Math.max(0, ms)).padStart(4, '0')}.jpg`, Buffer.from(d, 'base64')); }
-writeFileSync(dir + '/log.txt', res.out.join('\n'));
-console.log('frames', res.frames, 'longest gap', res.longest, 'shots', shots.length);
-let lastT = -99; for (const l of res.out) { const t = parseInt(l); if (t - lastT >= 45) { console.log(l); lastT = t; } }
+
+const dir = join(ROOT, name);
+rmSync(dir, { recursive: true, force: true });
+mkdirSync(dir, { recursive: true });
+const files = shots.map(([t, d]) => [Math.round(t - res.wall), d]).filter(([ms]) => ms >= -50);
+files.forEach(([ms, d]) => writeFileSync(join(dir, Math.max(0, ms) + '.jpg'), Buffer.from(d, 'base64')));
+writeFileSync(join(dir, 'log.txt'), res.out.join('\n'));
+const picked = at.split(',').map((t) => Math.max(0, files.filter(([ms]) => ms <= +t + 8).at(-1)?.[0] ?? files[0][0]));
+writeFileSync(join(dir, 'sheet.html'), '<body style="margin:0;background:#888;display:grid;grid-template-columns:repeat(6,250px);gap:4px;font:14px sans-serif">'
+  + picked.map((ms, i) => `<div>${at.split(',')[i]}ms<br><img width=250 src="${ms}.jpg"></div>`).join(''));
+
+console.log('frames', res.frames, 'longest gap', res.longest + 'ms');
+let shown = -99;
+for (const line of res.out) if (parseInt(line) - shown >= 60) { console.log(line); shown = parseInt(line); }
 console.log('frames in', dir);
+// the frames side by side, as one picture
+await send('Emulation.setDeviceMetricsOverride', { width: 1530, height: 1160, deviceScaleFactor: 1, mobile: false });
+await send('Page.navigate', { url: 'file:///' + join(dir, 'sheet.html').replace(/\\/g, '/') });
+await sleep(1200);
+writeFileSync(join(dir, 'sheet.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
 // closes the whole browser: killing the first process would leave the others running
 await Promise.race([send('Browser.close'), sleep(2000)]);
 ws.close();
