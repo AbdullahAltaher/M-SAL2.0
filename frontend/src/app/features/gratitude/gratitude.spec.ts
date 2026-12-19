@@ -24,14 +24,21 @@ describe('Thanks after adding (DESIGN.md D-42)', () => {
     expect(pickText(list, ['q1', 'd1'], 'added', () => 0)?.id).toBe('q1');
   });
 
-  it('the list: 80 texts, each with a source, the duas and adhkar from Bukhari or Muslim', () => {
+  it('the list: 73 texts, each with a source, the duas and adhkar from Bukhari or Muslim', () => {
     const texts = TEXTS as GratitudeText[];
-    expect(texts.length).toBe(80);
+    expect(texts.length).toBe(73);
     expect(new Set(texts.map((x) => x.id)).size).toBe(texts.length);
     for (const x of texts) {
       expect(x.text.trim()).not.toBe('');
       expect(x.source.trim()).not.toBe('');
       if (x.type !== 'آية') expect(x.source).toMatch(/البخاري|مسلم/);
+    }
+  });
+
+  it('the ones the owner took out stay out (D-53)', () => {
+    const ids = (TEXTS as GratitudeText[]).map((x) => x.id);
+    for (const id of ['q004', 'q007', 'q011', 'q017', 'q034', 'q035', 'z068', 'd071', 'd073', 'd076', 'd077', 'd078', 'd079']) {
+      expect(ids).not.toContain(id);
     }
   });
 

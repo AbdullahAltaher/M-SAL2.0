@@ -19,7 +19,7 @@ const SLOP = 8;
 const FLICK = 44;
 const FLICK_SPEED = 0.5;
 /** The row's way back (.x-front's transition in glass.css) */
-const BACK_MS = 440;
+const BACK_MS = 580;
 
 /**
  * One entry as a clean row (DESIGN.md D-21): the category's emoji on its colour, the description

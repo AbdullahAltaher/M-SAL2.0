@@ -3,7 +3,7 @@
 // (frontend/dev/mock-api.js). Writes the frames, log.txt and sheet.html (the frames side by side)
 // to the temp folder, and prints what moved.
 //   node scripts/measure-motion.mjs <scenario> [server delay ms] [frames to show, such as 0,200,400]
-//   scenarios: add, approve, approve3, approve-fail, more, swap, menu, days, pick, tab, section, stats, sheet-close
+//   scenarios: add, approve, approve3, approve-fail, more, swap, menu, days, pick, tab, section, stats, sheet-close, copy, delete, undo
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,13 @@ const [name = 'add', delay = '250', at = '0,150,300,450,600,800,1000,1200,1500,1
 const approve = (n, fail = '') => ({ go: '/expenses/home', before: `__mock.pending=__mock.pending.slice(0,${n}); __mock.pending.forEach(p=>p.categoryId='c-food');
   q('.g-pending').click(); await wait(2000); all('app-pending-card').forEach(c=>c.querySelector('.pc-sugg button')?.click()); await wait(600); ${fail}`, run: `q('.pc-acts .primary').click()` });
 const more = `all('.xbar .xi').at(-1).click()`;
+// a finger drags the second entry (its "copy" side is to the left, "delete" to the right) and lets go
+const swipe = (to) => `await (async()=>{Element.prototype.setPointerCapture=()=>{}; const row=all('li.x-row')[1], b=row.getBoundingClientRect(), y=b.top+30, x=b.left+b.width/2;
+  const ev=(t,dx)=>row.dispatchEvent(new PointerEvent(t,{pointerId:7,pointerType:'touch',clientX:x+dx,clientY:y,bubbles:true}));
+  ev('pointerdown',0); for(let i=1;i<=12;i++){ev('pointermove',${to}*i/12); await wait(12)} ev('pointerup',${to});})();`;
 const SCENARIOS = {
+  copy: { go: '/expenses/entries', run: swipe(-120) }, delete: { go: '/expenses/entries', run: swipe(120) },
+  undo: { go: '/expenses/entries', before: swipe(120) + `; await wait(1800);`, run: `q('.t-act').click()` },
   add: { go: '/expenses/home', before: `__mock.pending=[]; __mock.bankBalance=null; q('.fab').click(); await wait(1200); all('.es-key')[1].click(); all('.es-cats button').find(b=>b.textContent.includes('أكل')).click(); await wait(900);
     q('.es-sugg button').click(); await wait(500); `, run: `q('.g-save').click()` },
   approve: approve(1), approve3: approve(3), 'approve-fail': approve(3, '__mock.failNext=true;'),
@@ -75,7 +81,7 @@ const res = await run(`const t0=performance.now(), wall=Date.now(), out=[]; let 
     const s=[location.pathname.split('/').pop(), 'cards '+(all('app-pending-card').map(e=>getComputedStyle(e).display==='none'?'gone':(+getComputedStyle(e).opacity).toFixed(2)+'@'+Math.round(e.getBoundingClientRect().top)).join()||'-'),
       c?'coin '+Math.round(c.getBoundingClientRect().left)+','+y('.coin-flight')+' o'+o('.coin-flight'):'coin -', m?m+' '+(+getComputedStyle(document.documentElement,'::view-transition-new(page)').opacity).toFixed(2):'-',
       'sheet '+y('.sheet')+' h'+(q('.sheet')?.offsetHeight??'-')+' o'+o('.sheet-body'), 'menu '+o('.who-menu'), 'strip '+o('app-day-strip'), 'hero '+y('.g-hero')+' daily '+y('.g-daily'), q('.g-hero-big')?.textContent||'-',
-      'grow '+(q('.x-grow')?.offsetHeight??'-'), 'toast '+o('.toast'), 'thanks '+o('.gr-float')].join(' | ');
+      'grow '+(q('.x-grow')?.offsetHeight??'-'), 'rows '+(all('li.x-row:not(.x-ghost *)').map(e=>Math.round(e.getBoundingClientRect().top)).join()||'-'), 'flying '+(q('.x-ghost .x-front')?Math.round(q('.x-ghost .x-front').getBoundingClientRect().left)+','+y('.x-ghost .x-front'):'-'), 'toast '+o('.toast'), 'thanks '+o('.gr-float')].join(' | ');
     if(s!==last){out.push(t+' '+s);last=s} t<4500?requestAnimationFrame(f):r()};requestAnimationFrame(f)});
   ${sc.run}; await done; return {wall,out,longest,frames};`);
 await send('Page.stopScreencast');

@@ -14,6 +14,8 @@ interface ToastState {
   /** Shown after the money, such as " · البيت" */
   suffix?: string;
   action?: ToastAction;
+  /** Milliseconds before it rises, so it follows the motion it speaks of */
+  rise?: number;
 }
 
 /** M-SAL's showToast: one message at a time, 3 seconds, or 7 with an "undo" button. It rises in and fades out (D-44). */
@@ -43,7 +45,7 @@ export class Toasts {
   template: `
     <div class="toast-host" aria-live="polite">
       @if (toasts.current(); as t) {
-        <div class="toast" animate.enter="toast-in" animate.leave="toast-out">
+        <div class="toast" [style.--rise]="(t.rise ?? 0) + 'ms'" animate.enter="toast-in" animate.leave="toast-out">
           <span class="t-text" dir="rtl">{{ t.text }}@if (t.money !== undefined) {<app-money [value]="t.money" />}@if (t.suffix) {<span dir="auto">{{ t.suffix }}</span>}</span>
           @if (t.action) {
             <button class="t-act" type="button" (click)="toasts.act()">{{ t.action.label }}</button>

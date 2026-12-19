@@ -25,7 +25,10 @@ interface Extra {
 }
 const COPY_KEY = 'copy-';
 /** From letting go of a copied row until it has landed and been seen (D-46) */
-const COPY_SEEN_MS = 1200;
+const COPY_SEEN_MS = 1900;
+/** The message rises when the copy is landing, or the deleted row has gone (D-52); "undo" works before */
+const COPIED_TOAST_MS = 600;
+const DELETED_TOAST_MS = 360;
 
 /**
  * The Expenses section's state (M-SAL's X and viewModel): the open budget's accounts and
@@ -335,7 +338,7 @@ export class ExpensesStore {
       }
       this.reload();
     };
-    this.toasts.show(`حُذف «${entry.name || this.catOf(entry.categoryId).name}»`, { action: { label: 'تراجع', run: () => void undo() } });
+    this.toasts.show(`حُذف «${entry.name || this.catOf(entry.categoryId).name}»`, { action: { label: 'تراجع', run: () => void undo() }, rise: DELETED_TOAST_MS });
 
     try {
       await request;
@@ -386,7 +389,7 @@ export class ExpensesStore {
       }
       this.reload();
     };
-    this.toasts.show('نُسخ بتاريخ اليوم: ', { money: entry.amount, action: { label: 'تراجع', run: () => void undo() } });
+    this.toasts.show('نُسخ بتاريخ اليوم: ', { money: entry.amount, action: { label: 'تراجع', run: () => void undo() }, rise: COPIED_TOAST_MS });
 
     let made: Entry;
     try {

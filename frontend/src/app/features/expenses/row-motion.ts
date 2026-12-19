@@ -7,8 +7,12 @@ import { ExpensesStore } from './expenses-store';
  * them; and on the home screen its cards, when a bar above them or the days strip comes or goes
  */
 const MOVING = 'li.x-row, .x-dayhead, .g-salary, .g-pending, .bd-bar, app-day-strip, app-home-view > .g-hero, app-home-view > .g-acctrow, app-home-view > .g-daily';
-const GLIDE_MS = 460;
-const GLIDE_EASE = 'cubic-bezier(.32,.72,0,1)';
+/** The app's calm pace (D-49, D-52): the same curves as tokens.scss "--ease-go" and "--ease-out" */
+const GLIDE_MS = 640;
+const GLIDE_EASE = 'cubic-bezier(.45,.05,.15,1)';
+const IN_EASE = 'cubic-bezier(.3,.1,.2,1)';
+/** A deleted row is on its way out before the others close in */
+const CLOSE_AFTER_MS = 140;
 
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const canAnimate = (el: Element) => typeof el.animate === 'function' && !still();
@@ -16,8 +20,9 @@ const onScreen = (top: number, height: number) => top + height > -80 && top < wi
 
 /**
  * The rows make room for a copy, and close up after a delete or an undo, by sliding (D-46, D-47):
- * called by a view that lists entries, which may also call what it returns before its own changes. The old places are measured just before the list changes, and each row
- * slides from there by transform only. A row already on its way goes on from where it is.
+ * called by a view that lists entries, which may also call what it returns before its own changes.
+ * The old places are measured just before the list changes, and each row slides from there by
+ * transform only. A row already on its way goes on from where it is.
  */
 export function glideRows(): () => void {
   const root = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -30,6 +35,7 @@ export function glideRows(): () => void {
     const old = new Map([...root.querySelectorAll<HTMLElement>(MOVING)].map((el) => [el, el.getBoundingClientRect()]));
     const strip = root.querySelector('.ds')?.scrollLeft ?? 0;
     afterNextRender(() => {
+      const delay = [...old.keys()].some((el) => !el.isConnected && el.dataset['swept']) ? CLOSE_AFTER_MS : 0;
       for (const [el, was] of old) {
         if (!el.isConnected) {
           if (!el.dataset['swept'] && onScreen(was.top, was.height)) fadeAway(root, el, was, strip);
@@ -39,7 +45,7 @@ export function glideRows(): () => void {
         const now = el.getBoundingClientRect();
         const dy = was.top - now.top;
         if (Math.abs(dy) < 1 || !(onScreen(was.top, was.height) || onScreen(now.top, now.height))) continue;
-        running.set(el, el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE }));
+        running.set(el, el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE, delay, fill: 'backwards' }));
       }
       root.querySelectorAll<HTMLElement>(MOVING).forEach((el) => {
         if (!old.has(el)) arrive(el);
@@ -53,7 +59,7 @@ export function glideRows(): () => void {
     if (key && store.cameBack.delete(key)) {
       el.querySelector('.x-front')?.animate([{ transform: `translateX(${at.width + 16}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE });
     } else if (!key || !(store.isCopying(key) || el.classList.contains('fresh'))) {
-      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 440, easing: 'cubic-bezier(.3,.1,.2,1)' });
+      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 440, easing: IN_EASE });
     }
   };
   store.beforeShift.add(beforeShift);
@@ -102,9 +108,11 @@ export function sweepAway(row: HTMLElement, front: HTMLElement): void {
   ghost.appendChild(bar);
   bar.querySelector<HTMLElement>('.x-front')?.animate(
     [{ transform: `translateX(${x}px)` }, { transform: `translateX(${at.width + 16}px)` }],
-    { duration: 300, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' });
+    { duration: 560, easing: IN_EASE, fill: 'forwards' });
+  // the red fades while it folds, so no line of it crosses the heading coming up
+  bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, delay: CLOSE_AFTER_MS + 100, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
   bar.animate([{ clipPath: 'inset(0 0 0 0 round 18px)' }, { clipPath: 'inset(0 0 100% 0 round 18px)' }],
-    { duration: GLIDE_MS, easing: GLIDE_EASE, fill: 'forwards' }).finished.catch(() => undefined).finally(() => ghost.remove());
+    { duration: GLIDE_MS, easing: GLIDE_EASE, delay: CLOSE_AFTER_MS, fill: 'both' }).finished.catch(() => undefined).finally(() => ghost.remove());
 }
 
 /**
@@ -129,22 +137,22 @@ export function peelCopy(front: HTMLElement, injector: Injector): (key: string) 
     const done = () => ghost.remove();
     if (!row || !to || to.bottom < Math.max(0, roof) || to.top > window.innerHeight) {
       ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-64px) scale(.96)' }],
-        { duration: 340, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' }).finished.catch(() => undefined).finally(done);
+        { duration: 560, easing: IN_EASE, fill: 'forwards' }).finished.catch(() => undefined).finally(done);
       return;
     }
     const dy = to.top - from.top;
-    const duration = Math.min(620, 440 + Math.abs(dy) * 0.35);
+    const duration = Math.min(950, 720 + Math.abs(dy) * 0.4);
     // Sideways settles first and the climb takes longer: together a curve, not a straight line
-    ghost.animate([{ transform: 'none' }, { transform: `translateY(${dy}px)` }], { duration, easing: 'cubic-bezier(.45,.05,.15,1)', fill: 'forwards' });
+    ghost.animate([{ transform: 'none' }, { transform: `translateY(${dy}px)` }], { duration, easing: GLIDE_EASE, fill: 'forwards' });
     card.animate([{ translate: '0 0' }, { translate: `${to.left - from.left}px 0` }],
-      { duration: duration * 0.8, easing: 'cubic-bezier(.23,1,.32,1)', fill: 'forwards' });
+      { duration: duration * 0.85, easing: IN_EASE, fill: 'forwards' });
     card.animate([{ scale: '1' }, { scale: '1.035', offset: 0.35 }, { scale: '1' }], { duration, easing: 'ease-in-out' });
     // the copy turns into the real row (its day now says "اليوم"), which answers with a soft glow
-    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { delay: duration - 60, duration: 140, fill: 'forwards' })
+    ghost.animate([{ opacity: 1 }, { opacity: 0 }], { delay: duration - 100, duration: 240, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
       .finished.catch(() => undefined).finally(done);
-    row.animate([{ opacity: 0 }, { opacity: 0 }], { duration: duration - 60 });
+    row.animate([{ opacity: 0 }, { opacity: 0 }], { duration: duration - 100 });
     row.classList.add('landed');
-    row.style.setProperty('--land', duration - 80 + 'ms');
-    setTimeout(() => row.classList.remove('landed'), duration + 800);
+    row.style.setProperty('--land', duration - 120 + 'ms');
+    setTimeout(() => row.classList.remove('landed'), duration + 1200);
   }, { injector });
 }

@@ -26,6 +26,7 @@ export const SHOW_MS = 4500;
 /** After the coin lands (D-10): the numbers are seen to change, then the card (D-49) */
 export const NUMBERS_SEEN_MS = 950;
 const RECENT_KEY = 'msal2.gratitude.recent';
+/** Of the 55 that come after adding: enough left to choose from */
 const RECENT_MAX = 30;
 
 /**
