@@ -58,7 +58,7 @@
     </div>
     <input #nameField class="field g-field g-name-in es-name" type="text" dir="auto" enterkeyhint="done" autocomplete="off"
            placeholder="+ اكتب وصف" aria-label="وصف المصروف" [class.bad]="bad()" [class.shake]="bad()"
-           [value]="name()" (input)="onName(nameField.value)" (focus)="typing.set(true)" (blur)="typing.set(false)"
+           [value]="name()" (input)="onName(nameField.value)" (focus)="typing.set(true)" (blur)="doneTyping()"
            (keydown.enter)="$event.preventDefault(); commit()">
   </div>
 </div>

@@ -175,6 +175,11 @@ export class EntrySheet implements OnInit {
     void this.loadSuggestions(true);
   }
 
+  /** The keypad comes back, but not under a sheet that is going down: it would jump up by its height */
+  protected doneTyping(): void {
+    if (!this.sheets.closing()) this.typing.set(false);
+  }
+
   protected onName(value: string): void {
     this.name.set(value);
     this.bad.set(false);

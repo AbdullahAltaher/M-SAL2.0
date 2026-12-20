@@ -4,6 +4,7 @@ import { Router, RouterLink } from '@angular/router';
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
 import { Category, Entry, PendingEntry } from '../../core/api/models';
+import { dropKeyboard } from '../../core/pwa/keyboard';
 import { SessionStore } from '../../core/session/session-store';
 import { sliceVar } from '../../core/util/chart';
 import { addDays, dayLabel, parseDate, weekdayDate } from '../../core/util/dates';
@@ -286,6 +287,8 @@ export class PendingCard {
   private leave(result: CardDone, button?: Element): void {
     this.approved.set(!!button);
     this.leaving.set(true);
+    // a tap on a button leaves the iPhone's keyboard open, and the card goes with its field (D-54)
+    dropKeyboard();
     const still = reduceMotion();
     let failed = false;
     result.request.catch((e: ApiError) => {

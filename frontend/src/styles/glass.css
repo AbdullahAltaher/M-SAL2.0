@@ -822,6 +822,15 @@ button:active,a:active,label:active{transition-duration:.09s}
 @keyframes xGrow{from{grid-template-rows:0fr;opacity:0;margin-top:calc(-1 * var(--gap,0px))}}
 @keyframes xShrink{to{grid-template-rows:0fr;opacity:0;margin-top:calc(-1 * var(--gap,0px))}}
 .pc .x-grow{--gap:12px}
+/* ---- the iPhone counts a keyboard that has closed (D-54, core/pwa/keyboard.ts) ----
+   The fixed parts go up with the page by --vv-gap: they are moved back down by it. Only while it happens. */
+html.vv-stuck header.top{top:var(--vv-gap)}
+html.vv-stuck .xbar{bottom:calc(14px + env(safe-area-inset-bottom) - var(--vv-gap))}
+html.vv-stuck .xbar .fab{bottom:calc(26px + env(safe-area-inset-bottom) - var(--vv-gap))}
+html.vv-stuck .fab-hint{bottom:calc(98px + env(safe-area-inset-bottom) - var(--vv-gap))}
+html.vv-stuck .toast-host{bottom:calc(104px + env(safe-area-inset-bottom) - var(--vv-gap))}
+html.vv-stuck :is(.xbg,.sheet-back,.gr-float,.gr-back,app-lock-screen){translate:0 var(--vv-gap)}
+html.vv-stuck body::before{translate:0 var(--vv-gap)}
 /* the lock opens by fading, and covers at once */
 app-lock-screen.lk-out{pointer-events:none;animation:grFadeOut .42s var(--ease-fade) both}
 @media (prefers-reduced-motion:reduce){.x-grow,.x-grow.x-shrink,.xwallet{animation:none}}

@@ -1,6 +1,7 @@
 import { DOCUMENT, NgComponentOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, afterNextRender, effect, inject, signal, untracked, viewChild } from '@angular/core';
 
+import { dropKeyboard, isTextField } from '../../core/pwa/keyboard';
 import { SHEET_CLOSE_MS, Sheets } from './sheets';
 
 /** As in ledger.css, ".sheet" */
@@ -83,12 +84,15 @@ export class SheetHost {
       if (!this.sheets.closing()) return;
       const closing = this.sheets.current();
       this.on.set(false);
+      // The keyboard goes down with the sheet, before its field is removed (D-54)
+      untracked(() => dropKeyboard(this.document));
       setTimeout(() => {
         // Another sheet may have opened meanwhile (such as "new category" from "categories")
         if (this.sheets.current() !== closing || !this.sheets.closing()) return;
         this.sheets.finishClose();
         this.document.documentElement.classList.remove('noscroll');
-        if (this.opener instanceof HTMLElement && this.document.contains(this.opener)) {
+        // not a field: that would call the keyboard back
+        if (this.opener instanceof HTMLElement && !isTextField(this.opener) && this.document.contains(this.opener)) {
           this.opener.focus({ preventScroll: true });
         }
       }, reducedMotion() ? 140 : SHEET_CLOSE_MS);
@@ -101,9 +105,12 @@ export class SheetHost {
    */
   private swap(): void {
     const sheet = this.sheet()?.nativeElement;
-    if (!sheet || typeof sheet.animate !== 'function') return;
-    const from = sheet.offsetHeight;
-    const old = reducedMotion() ? null : this.picture(sheet);
+    const canMove = !!sheet && typeof sheet.animate === 'function';
+    const from = sheet?.offsetHeight ?? 0;
+    const old = !canMove || reducedMotion() ? null : this.picture(sheet);
+    // after the picture, which shows the sheet as it was
+    untracked(() => dropKeyboard(this.document));
+    if (!canMove) return;
     afterNextRender(() => {
       sheet.scrollTop = 0;
       sheet.focus({ preventScroll: true });
