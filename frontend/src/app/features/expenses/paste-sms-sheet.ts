@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
 import { ExpensesStore } from './expenses-store';
@@ -46,6 +47,10 @@ export class PasteSmsSheet {
   protected readonly text = linkedSignal(() => this.initial());
   protected readonly hint = signal('');
   protected readonly busy = signal(false);
+
+  constructor() {
+    smoothRoom(() => [this.hint(), !!this.text()], '.ps-row');
+  }
 
   /** In the tap, so the iPhone shows its "لصق" button */
   protected async paste(): Promise<void> {

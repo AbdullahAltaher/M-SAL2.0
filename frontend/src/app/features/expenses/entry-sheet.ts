@@ -9,6 +9,7 @@ import { addDays, dayLabel, fullArabicDate, parseDate, shortArabicDate } from '.
 import { AED } from '../../core/util/money';
 import { Icon } from '../../shared/components/icon';
 import { Collapse } from '../../shared/directives/collapse';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { SHEET_CLOSE_MS, Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
 import { Gratitude, NUMBERS_SEEN_MS } from '../gratitude/gratitude';
@@ -96,6 +97,17 @@ export class EntrySheet implements OnInit {
   private readonly nameField = viewChild<ElementRef<HTMLInputElement>>('nameField');
 
   constructor() {
+    // Suggestions, shortcuts, a message: what is under them slides (D-57). The keypad leaves at
+    // once as the iPhone's keyboard rises over it, and comes back calmly
+    smoothRoom(() => {
+      this.suggestions();
+      this.shortcuts();
+      this.orderedCategories();
+      this.type();
+      this.hint();
+      this.note();
+      return !this.typing();
+    }, '.g-col > .g-sec, .es-sugg, .es-cats, .g-savebar');
     effect(() => {
       const id = this.accountId();
       if (id) void this.api.cycles(id).then((r) => this.cycles.set(r.cycles));

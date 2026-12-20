@@ -110,6 +110,7 @@ export class HomeView {
 
   /** Today is the normal view; another day is shown on its own (R-ENT-16). */
   protected pickDay(date: string): void {
+    this.makeRoom();
     this.store.day.set(date === this.home()?.today ? null : date);
   }
 

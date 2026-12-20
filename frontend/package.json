@@ -1,6 +1,6 @@
 {
   "name": "msal2",
-  "version": "1.8.3",
+  "version": "1.9.0",
   "scripts": {
     "env": "node scripts/write-env.mjs",
     "prestart": "npm run env",

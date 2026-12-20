@@ -434,14 +434,15 @@
 ```json
 {
   "total": "1030.00", "dailyAverage": "93.64", "count": 14, "extra": "0.00",
-  "categories": [ { "categoryId": "k1…", "total": "520.00", "pct": 50 } ],
+  "categories": [ { "categoryId": "k1…", "total": "520.00", "pct": 50, "previous": "300.00", "delta": "220.00", "kind": "UP" } ],
   "lastDays": [ { "date": "2026-11-05", "total": "40.00" } ],
-  "trend": [ { "cycleId": "c1…", "startDate": "2026-10-01", "total": "2810.00" } ],
+  "trend": [ { "cycleId": "c1…", "start": "2026-10-01", "total": "2810.00" } ],
   "changes": [ { "categoryId": "k1…", "current": "520.00", "previous": "300.00", "delta": "220.00", "kind": "UP" } ],
-  "hasPreviousCycle": true
+  "hasPreviousCycle": true, "comparedDays": 25, "running": true
 }
 ```
 - `trend` و`changes` فارغة في "بدون دورة".
+- **المقارنة على نفس الأيام (D-55):** `comparedDays` = كم يوم من كل دورة في `changes` و`categories[].previous`، و`null` = السابقة كاملة (أو لا توجد سابقة). و`running` = الدورة لم تنتهِ. و`previous` و`delta` و`kind` في `categories` تكون `null` بدون دورة سابقة، و`kind` وحدها `null` إذا لا فرق.
 
 ### SRV-008: الإيصال
 

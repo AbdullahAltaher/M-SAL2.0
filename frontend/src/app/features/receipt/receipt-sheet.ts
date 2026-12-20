@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, input, s
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
 import { SessionStore } from '../../core/session/session-store';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { drawBudgetReceipt, drawExpensesReceipt } from './receipt-drawing';
 
 /**
@@ -17,7 +18,7 @@ import { drawBudgetReceipt, drawExpensesReceipt } from './receipt-drawing';
       <p class="x-note bad" role="alert" dir="rtl">{{ error() }}</p>
     } @else if (url()) {
       <p class="hint" dir="rtl">اضغط مطولاً على الصورة ثم اختر «حفظ الصورة»</p>
-      <img class="receipt-img" [src]="url()" alt="الإيصال" style="width:100%;height:auto;display:block;margin:10px 0">
+      <img class="receipt-img" [src]="url()" alt="الإيصال" [style.aspect-ratio]="shape()" style="width:100%;height:auto;display:block;margin:10px 0">
       <div class="toolbar">
         @if (canShare()) {
           <button class="pill primary" type="button" (click)="share()">مشاركة</button>
@@ -40,10 +41,16 @@ export class ReceiptSheet implements OnInit, OnDestroy {
 
   protected readonly url = signal('');
   protected readonly fileName = signal('receipt.png');
+  /** The picture's sides, so its room is right before it is decoded */
+  protected readonly shape = signal('');
   protected readonly error = signal('');
   protected readonly canShare = signal(false);
   private file: File | null = null;
   private title = '';
+
+  constructor() {
+    smoothRoom(() => [this.url(), this.error()]);
+  }
 
   async ngOnInit(): Promise<void> {
     try {
@@ -69,6 +76,7 @@ export class ReceiptSheet implements OnInit, OnDestroy {
       }
       this.file = new File([blob], this.fileName(), { type: 'image/png' });
       this.canShare.set(!!navigator.canShare?.({ files: [this.file] }));
+      this.shape.set(canvas.width + ' / ' + canvas.height);
       this.url.set(URL.createObjectURL(blob));
     } catch (e) {
       this.error.set((e as ApiError).message ?? 'تعذّر إنشاء الإيصال.');

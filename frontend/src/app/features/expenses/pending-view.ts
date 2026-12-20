@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
 import { Api } from '../../core/api/api';
@@ -10,9 +10,11 @@ import { sliceVar } from '../../core/util/chart';
 import { addDays, dayLabel, parseDate, weekdayDate } from '../../core/util/dates';
 import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Toasts } from '../../shared/toast/toast';
 import { Gratitude } from '../gratitude/gratitude';
 import { BankDiffBar } from './bank-diff-bar';
+import { slideCards } from './card-motion';
 import { flyCoin, untilCoinLands } from './coin-flight';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
@@ -88,7 +90,7 @@ export interface CardDone {
       }
     </div>
     @if (dating()) {
-      <div class="x-grow" animate.leave="x-shrink"><div class="g-dchips pc-dates" role="group" aria-label="اليوم">
+      <div class="g-dchips pc-dates" role="group" aria-label="اليوم">
         <button class="g-dchip" type="button" [attr.aria-pressed]="date() === today()" (click)="setDate(today())">اليوم</button>
         <button class="g-dchip" type="button" [attr.aria-pressed]="date() === yesterday()" (click)="setDate(yesterday())">أمس</button>
         <label class="g-dchip" [attr.data-on]="otherDate() ? '1' : '0'">
@@ -96,41 +98,41 @@ export interface CardDone {
           <input #dateField class="g-date-in" type="date" dir="ltr" aria-label="تاريخ آخر" [value]="date()"
                  (click)="openPicker(dateField)" (change)="setDate(dateField.value)">
         </label>
-      </div></div>
+      </div>
     }
     @if (picking()) {
-      <div class="x-grow" animate.leave="x-shrink"><div class="g-chips pc-cats" role="group" aria-label="الفئة">
+      <div class="g-chips pc-cats" role="group" aria-label="الفئة">
         @for (c of categories(); track c.id) {
           <button class="g-fchip" type="button" [attr.aria-pressed]="c.id === categoryId()" (click)="pick(c.id)">
             <span class="e" aria-hidden="true">{{ c.emoji }}</span><span dir="rtl">{{ c.name }}</span>
           </button>
         }
-      </div></div>
+      </div>
     }
     @if (canRemember()) {
-      <div class="x-grow" animate.leave="x-shrink"><div class="pc-remember">
+      <div class="pc-remember">
         <span class="pc-rl" dir="rtl">تذكّر هذه الجهة<small>المرة القادمة تُقترح {{ cat()?.name }}</small></span>
         <button class="st-switch" type="button" role="switch" [attr.aria-checked]="remember()" aria-label="تذكّر هذه الجهة"
                 (click)="remember.set(!remember())"></button>
-      </div></div>
+      </div>
     }
 
     <input #nameField class="field g-field pc-name" type="text" [attr.dir]="name() ? 'auto' : 'rtl'" enterkeyhint="done" autocomplete="off"
            placeholder="الوصف: ريوق، غداء…" aria-label="الوصف" maxlength="200" [class.bad]="bad()"
            [value]="name()" (input)="setName(nameField.value)" (keydown.enter)="$event.preventDefault(); nameField.blur()">
     @if (suggestions().length) {
-      <div class="x-grow" animate.leave="x-shrink"><div class="g-chips pc-sugg" role="group" aria-label="اقتراحات الوصف">
+      <div class="g-chips pc-sugg" role="group" aria-label="اقتراحات الوصف">
         @for (s of suggestions(); track s) {
           <button class="g-fchip" type="button" [attr.aria-pressed]="name() === s" (click)="setName(s)"><span dir="auto">{{ s }}</span></button>
         }
-      </div></div>
+      </div>
     }
 
     <button class="pc-smstog" type="button" [attr.aria-expanded]="showText()" (click)="showText.set(!showText())">
       <app-icon name="message" [size]="16" /><span dir="rtl">نص الرسالة</span><app-icon name="chevD" [size]="14" [sw]="2.4" />
     </button>
     @if (showText()) {
-      <div class="x-grow" animate.leave="x-shrink"><p class="pc-sms" dir="ltr">{{ entry().smsText }}</p></div>
+      <p class="pc-sms" dir="ltr">{{ entry().smsText }}</p>
     }
 
     @if (hint()) {
@@ -146,6 +148,8 @@ export class PendingCard {
   private readonly api = inject(Api);
   private readonly store = inject(ExpensesStore);
   private readonly session = inject(SessionStore);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   readonly entry = input.required<PendingEntry>();
   /** The categories to pick from, most used first */
@@ -202,6 +206,18 @@ export class PendingCard {
   });
 
   constructor() {
+    // Whatever opens or closes in the card, the rest slides to its place (D-56). This runs before
+    // the card is drawn again, so the old places are still on screen to be measured.
+    effect(() => {
+      this.picking();
+      this.dating();
+      this.showText();
+      this.canRemember();
+      this.suggestions();
+      this.hint();
+      const list = this.host.nativeElement.parentElement;
+      if (list) untracked(() => slideCards(list, this.injector));
+    });
     // The description's suggestions follow the category; one suggestion alone is taken (D-20)
     effect(() => {
       const categoryId = this.categoryId();
@@ -387,6 +403,8 @@ export class PendingView {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.left = true));
+    // the bank's bar comes or goes above the requests (D-57)
+    smoothRoom(() => this.store.home()?.bankBalance?.diff, 'app-bank-diff-bar');
     effect(() => {
       const budgetId = this.store.budgetId();
       // a pasted message (B-23) joins the list

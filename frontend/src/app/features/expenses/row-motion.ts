@@ -6,13 +6,15 @@ import { ExpensesStore } from './expenses-store';
  * What moves when a row joins or leaves a list: the rows, the days' headings, and what is under
  * them; and on the home screen its cards, when a bar above them or the days strip comes or goes
  */
-const MOVING = 'li.x-row, .x-dayhead, .g-salary, .g-pending, .bd-bar, app-day-strip, app-home-view > .g-hero, app-home-view > .g-acctrow, app-home-view > .g-daily';
+const MOVING = 'li.x-row, .x-dayhead, .g-daystack > .g-none, .g-salary, .g-pending, .bd-bar, app-day-strip, app-home-view > .g-hero, app-home-view > .g-acctrow, app-home-view > .g-daily';
 /** The app's calm pace (D-49, D-52): the same curves as tokens.scss "--ease-go" and "--ease-out" */
 const GLIDE_MS = 640;
 const GLIDE_EASE = 'cubic-bezier(.45,.05,.15,1)';
 const IN_EASE = 'cubic-bezier(.3,.1,.2,1)';
 /** A deleted row is on its way out before the others close in */
 const CLOSE_AFTER_MS = 140;
+/** A row that joins between others shows once they have moved off its place */
+const SHOW_AFTER_MS = 230;
 
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const canAnimate = (el: Element) => typeof el.animate === 'function' && !still();
@@ -35,36 +37,70 @@ export function glideRows(): () => void {
     const old = new Map([...root.querySelectorAll<HTMLElement>(MOVING)].map((el) => [el, el.getBoundingClientRect()]));
     const strip = root.querySelector('.ds')?.scrollLeft ?? 0;
     afterNextRender(() => {
+      // first: while it is at the old card's height, what is under it is measured where it is seen
+      const daily = turnDaily(root, old);
+      let moved = false;
+      let left = false;
       const delay = [...old.keys()].some((el) => !el.isConnected && el.dataset['swept']) ? CLOSE_AFTER_MS : 0;
       for (const [el, was] of old) {
         if (!el.isConnected) {
-          if (!el.dataset['swept'] && onScreen(was.top, was.height)) fadeAway(root, el, was, strip);
+          if (!el.dataset['swept'] && onScreen(was.top, was.height)) {
+            left = true;
+            if (!daily || !el.matches('.g-daily')) fadeAway(root, el, was, strip);
+          }
           continue;
         }
         running.get(el)?.cancel();
         const now = el.getBoundingClientRect();
         const dy = was.top - now.top;
         if (Math.abs(dy) < 1 || !(onScreen(was.top, was.height) || onScreen(now.top, now.height))) continue;
+        moved = true;
         running.set(el, el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE, delay, fill: 'backwards' }));
       }
       root.querySelectorAll<HTMLElement>(MOVING).forEach((el) => {
-        if (!old.has(el)) arrive(el);
+        // in the place of something that fades, it comes as that goes
+        if (!old.has(el) && el !== daily) arrive(el, left ? 60 : moved ? SHOW_AFTER_MS : 0);
       });
     }, { injector });
   };
   /** A row that was not there: back by "undo" it slides in the way it left, any other fades in */
-  const arrive = (el: HTMLElement) => {
+  const arrive = (el: HTMLElement, delay: number) => {
     const key = el.dataset['key'];
     const at = el.getBoundingClientRect();
     if (key && store.cameBack.delete(key)) {
       el.querySelector('.x-front')?.animate([{ transform: `translateX(${at.width + 16}px)` }, { transform: 'none' }], { duration: GLIDE_MS, easing: GLIDE_EASE });
     } else if (!key || !(store.isCopying(key) || el.classList.contains('fresh'))) {
-      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 440, easing: IN_EASE });
+      el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 440, delay, easing: IN_EASE, fill: 'backwards' });
     }
   };
   store.beforeShift.add(beforeShift);
   inject(DestroyRef).onDestroy(() => store.beforeShift.delete(beforeShift));
   return beforeShift;
+}
+
+const DAILY = 'app-home-view > .g-daily';
+
+/**
+ * Another day's card in the place of "تقدر تصرف", or back (D-57): the glass stays and goes to the
+ * new height, and only what is written on it changes, so the wallet behind it is never uncovered.
+ */
+function turnDaily(root: HTMLElement, old: Map<HTMLElement, DOMRect>): HTMLElement | null {
+  const gone = [...old].find(([el]) => !el.isConnected && el.matches('.g-daily'));
+  const card = [...root.querySelectorAll<HTMLElement>(DAILY)].find((el) => !old.has(el));
+  if (!gone || !card) return null;
+  const [was, at] = gone;
+  const ghost = layer(root, at);
+  const words = was.cloneNode(true) as HTMLElement;
+  words.style.cssText += ';background:none;border-color:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none';
+  ghost.appendChild(words);
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 190, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
+    .finished.catch(() => undefined).finally(() => ghost.remove());
+  for (const part of card.children) {
+    part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay: 130, easing: IN_EASE, fill: 'backwards' });
+  }
+  card.animate([{ height: at.height + 'px', minHeight: '0' }, { height: card.offsetHeight + 'px', minHeight: '0' }],
+    { duration: 440, easing: GLIDE_EASE });
+  return card;
 }
 
 /** A layer over the rows and under the header and the bottom bar, at a place on the screen */

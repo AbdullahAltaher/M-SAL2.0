@@ -7,6 +7,7 @@ import { SHEET_CLOSE_MS, Sheets } from './sheets';
 /** As in ledger.css, ".sheet" */
 const OPEN_MS = 500;
 const SWAP_MS = 420;
+const SWAP_EASE = 'cubic-bezier(.45,.05,.15,1)';
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -120,12 +121,41 @@ export class SheetHost {
         .finished.catch(() => undefined).finally(() => old.remove());
       const to = sheet.offsetHeight;
       if (Math.abs(to - from) > 1) {
-        sheet.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: SWAP_MS, easing: 'cubic-bezier(.45,.05,.15,1)' });
+        this.follow(sheet, sheet.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: SWAP_MS, easing: SWAP_EASE }));
       }
       for (const part of sheet.querySelectorAll('.sheet-title, .sheet-body')) {
         part.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SWAP_MS - 60, delay: 60, fill: 'backwards', easing: 'cubic-bezier(.4,0,.2,1)' });
       }
     }, { injector: this.injector });
+  }
+
+  /**
+   * Content that arrives from the server while the panel goes to the new sheet's height (D-57): the
+   * panel goes on from where it is to the new height, or waits there for content that is still
+   * growing, instead of shrinking first and jumping open after.
+   */
+  private follow(sheet: HTMLElement, going: Animation): void {
+    const body = sheet.querySelector('.sheet-body');
+    if (!body || typeof ResizeObserver !== 'function') return;
+    let was = body.clientHeight;
+    const watch = new ResizeObserver(() => {
+      if (Math.abs(body.clientHeight - was) < 1) return;
+      was = body.clientHeight;
+      watch.disconnect();
+      const now = sheet.offsetHeight;
+      going.cancel();
+      const full = sheet.offsetHeight;
+      if (full >= now) {
+        this.follow(sheet, sheet.animate([{ height: now + 'px' }, { height: full + 'px' }], { duration: SWAP_MS, easing: SWAP_EASE }));
+        return;
+      }
+      sheet.animate([{ minHeight: now + 'px' }, { minHeight: now + 'px' }], { duration: SWAP_MS + 40 }).finished.then(() => {
+        const end = sheet.offsetHeight;
+        if (now - end > 1) sheet.animate([{ height: now + 'px' }, { height: end + 'px' }], { duration: SWAP_MS, easing: SWAP_EASE });
+      }, () => undefined);
+    });
+    watch.observe(body);
+    going.finished.catch(() => undefined).finally(() => watch.disconnect());
   }
 
   /** What the sheet shows now, as a still picture over the same place */

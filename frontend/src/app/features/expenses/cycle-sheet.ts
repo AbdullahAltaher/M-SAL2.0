@@ -5,6 +5,7 @@ import { ApiError } from '../../core/api/api-error';
 import { Cycle } from '../../core/api/models';
 import { parseAllowance } from '../../core/util/amounts';
 import { parseDate, shortArabicDate } from '../../core/util/dates';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Dialogs } from '../../shared/sheet/dialogs';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
@@ -70,6 +71,7 @@ export class CycleSheet implements OnInit {
   private readonly dateField = viewChild<ElementRef<HTMLInputElement>>('dateField');
 
   constructor() {
+    smoothRoom(() => [this.impact(), this.error()]);
     afterNextRender(() => this.dateField()?.nativeElement.focus({ preventScroll: true }));
   }
 

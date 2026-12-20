@@ -3,7 +3,7 @@
 // (frontend/dev/mock-api.js). Writes the frames, log.txt and sheet.html (the frames side by side)
 // to the temp folder, and prints what moved.
 //   node scripts/measure-motion.mjs <scenario> [server delay ms] [frames to show, such as 0,200,400]
-//   scenarios: add, approve, approve3, approve-fail, more, swap, menu, days, pick, tab, section, stats, sheet-close, copy, delete, undo
+//   scenarios: add, approve, approve3, approve-fail, more, swap, menu, days, pick, date, remember, day, filter, settle, tab, section, stats, sheet-close, copy, delete, undo
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,6 +29,14 @@ const SCENARIOS = {
   menu: { go: '/expenses/home', run: `q('.who').click(); setTimeout(()=>q('.who').click(),900)` },
   days: { go: '/expenses/home', run: `scrollTo(0,200); q('.day-tog').click(); setTimeout(()=>q('.day-tog').click(),1400)` },
   pick: { go: '/expenses/pending', run: `q('.pc-chip').click(); setTimeout(()=>q('.pc-chip').click(),1200)` },
+  // another day on home; a category in the entries' filter; the bank's difference in two operations
+  day: { go: '/expenses/home', before: `__mock.bankBalance=null; q('.day-tog').click(); await wait(1200); scrollTo(0,330); await wait(500);`, run: `all('app-day-strip button:not([disabled])').at(-2).click(); setTimeout(()=>all('app-day-strip button:not([disabled])').at(-1).click(),1300)` },
+  filter: { go: '/expenses/entries', before: `q('.x-filter').click(); await wait(800);`, run: `all('.g-col .g-fchip')[2].click(); setTimeout(()=>all('.g-col .g-fchip')[0].click(),1300)` },
+  settle: { go: '/expenses/home', before: `all('.bd-bar button')[0].click(); await wait(1300); const set=(s,v)=>{const i=q(s);i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}))}; set('.bd-amt input','5'); all('.bd-ed .g-chips button')[0].click(); await wait(900); set('.bd-name','رسوم');`, run: `q('.bd-edacts .primary').click(); setTimeout(()=>q('.bd-lines .bs-x').click(),1300)` },
+  // the day opens, the categories take its place, then they close
+  date: { go: '/expenses/pending', run: `q('.pc-date').click(); setTimeout(()=>q('.pc-chip').click(),1000); setTimeout(()=>q('.pc-chip').click(),2000)` },
+  // another category (so "remember" opens as the categories close), then the bank's message
+  remember: { go: '/expenses/pending', before: `q('.pc-chip').click(); await wait(900);`, run: `all('.pc-cats button')[2].click(); setTimeout(()=>q('.pc-smstog').click(),1200); setTimeout(()=>q('.pc-smstog').click(),2400)` },
   tab: { go: '/expenses/home', run: `all('.xbar a.xi')[1].click(); setTimeout(()=>all('.xbar a.xi')[0].click(),1200)` },
   section: { go: '/expenses/home', run: `all('.tab')[0].click(); setTimeout(()=>all('.tab')[1].click(),1400)` },
   stats: { go: '/expenses/stats', before: `q('.g-use-hit').scrollIntoView({block:'center'}); await wait(300);`, run: `q('.g-use-hit').click(); setTimeout(()=>q('.g-use-hit').click(),1600)` },

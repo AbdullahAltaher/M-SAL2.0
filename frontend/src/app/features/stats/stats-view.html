@@ -60,24 +60,33 @@
       @if (s.trend.length) {
         <section class="g-card">
           <div class="g-card-head"><span class="g-card-title" dir="rtl">اتجاه آخر 6 دورات</span></div>
-          <svg viewBox="0 0 300 164" class="g-chart" role="img" aria-label="إجمالي المصروف في آخر 6 دورات">
+          @if (soFar()) {<p class="g-vs" dir="rtl">{{ soFar() }}</p>}
+          <svg [attr.viewBox]="'0 0 300 ' + (trend().running ? 178 : 164)" class="g-chart" role="img" aria-label="إجمالي المصروف في آخر 6 دورات">
             <defs>
               <linearGradient id="gGradArea" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" style="stop-color:var(--x-accent);stop-opacity:.42" /><stop offset="100%" style="stop-color:var(--x-accent);stop-opacity:0" />
               </linearGradient>
             </defs>
             <line x1="12" [attr.y1]="trend().base" x2="288" [attr.y2]="trend().base" class="g-axis" />
-            @if (trend().line) {
+            @if (trend().area) {
               <path [attr.d]="trend().area" fill="url(#gGradArea)" class="g-area" />
+            }
+            @if (trend().line) {
               <path [attr.d]="trend().line" fill="none" class="g-curve" pathLength="1" />
             }
+            @if (trend().soFar) {
+              <path [attr.d]="trend().soFar" fill="none" class="g-curve-now" />
+            }
             @for (p of trend().points; track $index) {
-              @if (p.last) {
+              @if (p.last && !trend().running) {
                 <circle [attr.cx]="p.x" [attr.cy]="p.y" r="9" class="g-halo" />
               }
-              <circle [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.last ? 5 : 4" class="g-pt" [class.last]="p.last" />
+              <circle [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.last ? 5 : 4" class="g-pt" [class.last]="p.last && !trend().running" />
               <text [attr.x]="p.x" [attr.y]="p.valY" text-anchor="middle" class="g-val">{{ p.val }}</text>
               <text [attr.x]="p.x" [attr.y]="trend().base + 22" text-anchor="middle" class="g-lab" [class.today]="p.last">{{ p.lab }}</text>
+              @if (p.last && trend().running) {
+                <text [attr.x]="p.x" [attr.y]="trend().base + 40" text-anchor="middle" class="g-lab g-lab-now">إلى الآن</text>
+              }
             }
           </svg>
         </section>
@@ -85,6 +94,7 @@
 
       <section class="g-card">
         <div class="g-card-head"><span class="g-card-title" dir="rtl">أكبر التغيّرات عن الدورة السابقة</span></div>
+        @if (compared(); as v) {<p class="g-vs" dir="rtl">{{ v.changes }}</p>}
         @if (!s.hasPreviousCycle) {
           <p class="g-none" dir="rtl">لا توجد دورة سابقة للمقارنة.</p>
         } @else if (!s.changes.length) {
@@ -94,9 +104,14 @@
             @for (c of s.changes; track c.categoryId) {
               <li [class]="'k-' + c.kind.toLowerCase()">
                 <span class="g-tile sm" aria-hidden="true">{{ store.catOf(c.categoryId).emoji }}</span>
-                <span class="nm" dir="auto">{{ store.catOf(c.categoryId).name }}</span>
-                <span class="tag" dir="rtl">{{ kind(c.kind) }}</span>
-                <span class="money dl" dir="ltr"><bdi class="n">{{ delta(c.delta) }}</bdi><span class="u" dir="rtl">{{ unit }}</span></span>
+                <div class="g-chg-b">
+                  <div class="g-chg-t">
+                    <span class="nm" dir="auto">{{ store.catOf(c.categoryId).name }}</span>
+                    <span class="tag" dir="rtl">{{ kind(c.kind) }}</span>
+                    <span class="money dl" dir="ltr"><bdi class="n">{{ delta(c.delta) }}</bdi><span class="u" dir="rtl">{{ unit }}</span></span>
+                  </div>
+                  <span class="g-was" dir="rtl">الآن <bdi dir="ltr">{{ fmt(c.current) }}</bdi> · السابقة <bdi dir="ltr">{{ fmt(c.previous) }}</bdi></span>
+                </div>
               </li>
             }
           </ul>
@@ -106,6 +121,7 @@
 
     <section class="g-card">
       <div class="g-card-head"><span class="g-card-title" dir="rtl">الاستخدام حسب الفئة</span></div>
+      @if (compared(); as v) {<p class="g-vs" dir="rtl"><i class="g-tick" aria-hidden="true"></i>{{ v.usage }}</p>}
       <ul class="g-use">
         @for (c of s.categories; track c.categoryId; let i = $index) {
           <li>
@@ -117,13 +133,26 @@
                 <app-money [value]="c.total" />
                 <app-icon class="cv" name="chevD" [size]="16" [sw]="2.4" />
               </span>
-              <span class="g-bar" role="progressbar" [attr.aria-label]="store.catOf(c.categoryId).name" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="c.pct">
-                <i [style.width.%]="c.pct < 2 ? 2 : c.pct" [style.background]="sliceVar(i)"></i>
+              <span class="g-track">
+                <span class="g-bar" role="progressbar" [attr.aria-label]="store.catOf(c.categoryId).name" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="c.pct">
+                  <i [style.width.%]="c.pct < 2 ? 2 : c.pct" [style.background]="sliceVar(i)"></i>
+                </span>
+                @if (wasAt(c.previous, s.total); as at) {<i class="g-tick" [style.inset-inline-start.%]="at" aria-hidden="true"></i>}
               </span>
+              @if (c.previous != null) {
+                <span class="g-was g-was-row" dir="rtl">
+                  <span>السابقة <bdi dir="ltr">{{ fmt(c.previous) }}</bdi></span>
+                  @if (c.kind) {
+                    <span [class]="'k-' + c.kind.toLowerCase()">@if (c.kind === 'NEW') {جديد} @else {<bdi dir="ltr">{{ delta(c.delta ?? '0') }}</bdi>}</span>
+                  } @else {
+                    <span>بدون فرق</span>
+                  }
+                </span>
+              }
             </button>
             @if (openCat() === c.categoryId) {
               @if (catDays()[c.categoryId]; as days) {
-                <div class="x-grow" animate.leave="x-shrink"><div class="g-use-days">
+                <div class="x-grow" animate.leave="x-shrink"><div><div class="g-use-days">
                   @for (d of days; track d.date) {
                     <section class="g-use-day" [attr.aria-label]="label(d.date)">
                       <div class="g-use-dh"><span dir="rtl">{{ label(d.date) }}</span><app-money [value]="d.spent" /></div>
@@ -134,7 +163,7 @@
                       </ul>
                     </section>
                   }
-                </div></div>
+                </div></div></div>
               }
             }
           </li>

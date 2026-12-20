@@ -140,19 +140,25 @@ const routes = [
     return [undefined, 204];
   }],
   ['GET', /\/accounts$/, () => [{ id: A, name: 'مصاريفي', isArchived: false, sortOrder: 0, version: 0 }]],
-  ['GET', /\/categories$/, () => categories],
+  ['GET', /\/categories$/, () => [...categories]],
+  ['PUT', /\/categories\/order$/, (url, data) => { const ids = data.ids ?? data.categoryIds ?? data; categories.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return [...categories]; }],
   ['GET', /\/home$/, (url) => ({ today: TODAY, account: { id: A, name: 'مصاريفي' }, activeAccounts: [{ id: A, name: 'مصاريفي' }], cycleKeys: ['cy0', 'cy1'],
     selected: url.includes('cycle=cy0') ? { key: 'cy0', cycle: cycle0, summary: summary0, noCycleTotal: null } : { key: 'cy1', cycle, summary, noCycleTotal: null }, recent: newest(mock.entries).slice(0, 5), pendingCount: mock.pending.length, pendingTotal: mock.pending.length,
     bankBalance: mock.bankBalance })],
   ['GET', /\/entries\/quick$/, () => ({ shortcuts: [], categoryOrder: ['c-food', 'c-coffee', 'c-groc'] })],
   ['GET', /\/entries\/suggestions$/, (url) => ({ suggestions: url.includes('c-food') ? ['غداء', 'عشاء', 'ريوق'] : url.includes('c-coffee') ? ['قهوة'] : [] })],
-  ['GET', /\/entries\/deleted$/, () => []],
+  ['GET', /\/entries\/deleted$/, () => [...(mock.trash ?? [])]],
   ['GET', /\/entries\/last-expense$/, () => undefined],
   ['GET', /\/accounts\/a1\/entries$/, (url) => ({ days: days(url) })],
   ['GET', /\/cycles$/, () => ({ cycles: [{ ...cycle, allowance: '3000.00', version: 0 }] })],
   ['GET', /\/stats$/, () => ({ total: '1240.50', dailyAverage: '155.06', count: 23, extra: '0.00',
-    categories: [{ categoryId: 'c-groc', total: '640.25', pct: 51.6 }, { categoryId: 'c-fuel', total: '360.00', pct: 29 }, { categoryId: 'c-coffee', total: '240.25', pct: 19.4 }],
-    lastDays: [{ date: TODAY, total: '18.00' }], trend: [{ cycleId: 'cy1', start: '2026-11-01', total: '1240.50' }], changes: [], hasPreviousCycle: false })],
+    categories: [{ categoryId: 'c-groc', total: '640.25', pct: 52, previous: '820.00', delta: '-179.75', kind: 'DOWN' }, { categoryId: 'c-fuel', total: '360.00', pct: 29, previous: '360.00', delta: '0.00', kind: null }, { categoryId: 'c-coffee', total: '160.25', pct: 13, previous: '95.00', delta: '65.25', kind: 'UP' },
+      { categoryId: 'c-charity', total: '80.00', pct: 6, previous: '0.00', delta: '80.00', kind: 'NEW' }],
+    lastDays: [{ date: TODAY, total: '18.00' }], trend: [['06', 2100], ['07', 1950], ['08', 2240], ['09', 1880], ['10', 2050], ['11', 1240.5]].map(([m, t]) => ({ cycleId: 'cy' + m, start: '2026-' + m + '-01', total: t.toFixed(2) })),
+    changes: [{ categoryId: 'c-groc', current: '640.25', previous: '820.00', delta: '-179.75', kind: 'DOWN' }, { categoryId: 'c-charity', current: '80.00', previous: '0.00', delta: '80.00', kind: 'NEW' },
+      { categoryId: 'c-coffee', current: '160.25', previous: '95.00', delta: '65.25', kind: 'UP' }],
+    // the same days of both cycles (D-55); __mock.stats overrides any of it, such as { comparedDays: null, running: false }
+    hasPreviousCycle: true, comparedDays: 8, running: true, ...mock.stats })],
   ['POST', /^\/budgets\/b1\/entries$/, (url, data) => {
     const e = { ...entry('e' + Date.now(), Number(data.amount).toFixed(2), data.name, data.categoryId, data.entryDate, data.type), cycleKey: 'cy1' };
     mock.entries.unshift(e);

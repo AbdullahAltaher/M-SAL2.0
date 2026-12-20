@@ -9,6 +9,7 @@ import { SessionStore } from '../../core/session/session-store';
 import { toLatinDigits } from '../../core/util/amounts';
 import { dayLabel } from '../../core/util/dates';
 import { Icon } from '../../shared/components/icon';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Dialogs } from '../../shared/sheet/dialogs';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
@@ -207,6 +208,8 @@ export class BankSmsSheet {
   });
 
   constructor() {
+    // its content arriving, the forms, and a word or an account that comes or goes (D-57)
+    smoothRoom(() => [this.settings(), this.failed(), this.linking(), this.adding(), this.fresh()], '.st-grp, .bs-group, .bs-chips, .bs-others', true);
     void this.load();
     // The new token shows while this sheet is open again or the steps page is, then it is forgotten
     inject(DestroyRef).onDestroy(() => setTimeout(() => {

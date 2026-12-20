@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 
 import { CardPhotos, PhotoStyle } from '../../core/photos/card-photos';
 import { Toasts } from '../toast/toast';
+import { smoothRoom } from '../motion/smooth-room';
 
 const STYLES: { style: PhotoStyle; label: string }[] = [
   { style: 'dim', label: 'تعتيم' },
@@ -50,6 +51,10 @@ export class CardPhotoSheet {
   protected readonly styles = STYLES;
   protected readonly busy = signal(false);
   protected readonly photo = computed(() => this.photos.get(this.photoKey()));
+
+  constructor() {
+    smoothRoom(() => !!this.photo());
+  }
 
   protected async choose(event: Event): Promise<void> {
     const field = event.target as HTMLInputElement;

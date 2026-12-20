@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
 import changelog from '../../../changelog.json';
@@ -259,13 +259,19 @@ export class SettingsSheet {
     if (!r || r.never) return 'لم يتم';
     return r.days === 0 ? 'اليوم' : r.days === 1 ? 'أمس' : `قبل ${r.days} يوم`;
   });
+  /** The 400 time zones are listed once the sheet is up: drawing them first delayed its opening (D-57) */
+  private readonly up = signal(false);
   protected readonly zones = computed(() => {
+    const now = this.me()?.timeZone;
+    if (!this.up() && now) return [now];
     const all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
     const current = this.me()?.timeZone;
     return current && !all.includes(current) ? [current, ...all] : all;
   });
 
   constructor() {
+    const up = setTimeout(() => this.up.set(true), 900);
+    inject(DestroyRef).onDestroy(() => clearTimeout(up));
     this.api.imports().then((list) => this.imports.set(list), () => undefined);
     void this.updates.check();
     void canLock().then((ok) => this.lockAvailable.set(ok));

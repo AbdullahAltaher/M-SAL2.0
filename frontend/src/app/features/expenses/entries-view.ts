@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
@@ -97,7 +97,8 @@ export class EntriesView {
   private listed = '';
 
   constructor() {
-    glideRows();
+    // The rows slide and fade for a filter, a search and another cycle too (D-57)
+    const makeRoom = glideRows();
     // The whole cycle, again after any change
     effect(() => {
       this.store.changed();
@@ -110,7 +111,7 @@ export class EntriesView {
           if (this.listed === accountId + '|' + key && !this.filtered()) {
             const entries = (days: Day[]) => days.flatMap((d) => d.entries);
             this.store.glide(entries(this.days()), entries(this.store.shownDays(list.days, null)));
-          }
+          } else if (this.listed && !this.filtered()) makeRoom();
           this.listed = accountId + '|' + key;
           this.all.set(list.days);
           this.loaded.set(true);
@@ -125,11 +126,17 @@ export class EntriesView {
       const accountId = this.store.accountId();
       const key = this.store.selectedKey();
       if (!accountId || !key || (!q && !cat)) {
-        this.filtered.set(null);
+        if (untracked(this.filtered)) {
+          makeRoom();
+          this.filtered.set(null);
+        }
         return;
       }
       void this.api.entries(accountId, key, q, cat || undefined)
-        .then((list) => this.filtered.set(list.days))
+        .then((list) => {
+          makeRoom();
+          this.filtered.set(list.days);
+        })
         .catch((e: ApiError) => this.toasts.show(e.message));
     });
   }

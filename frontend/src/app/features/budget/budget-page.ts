@@ -7,6 +7,7 @@ import { parseLedgerAmount, toLatinDigits } from '../../core/util/amounts';
 import { CardPhotoSheet } from '../../shared/components/card-photo-sheet';
 import { Icon } from '../../shared/components/icon';
 import { Collapse } from '../../shared/directives/collapse';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Dialogs } from '../../shared/sheet/dialogs';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
@@ -59,7 +60,12 @@ export class BudgetPage {
     return { done: items.filter((i) => i.isDone).length, total: items.length };
   });
 
+  /** Which groups and items there are, whatever is typed in them */
+  private readonly shape = computed(() => this.ledger.state()?.groups.map((g) => g.id + ':' + g.items.map((i) => i.id)).join() ?? '');
+
   constructor() {
+    // an item or a group that is added or deleted (D-57)
+    smoothRoom(() => this.shape(), '.b-groups, .rows');
     effect(() => {
       this.budgets.currentId();
       void this.ledger.load().catch((e: ApiError) => this.toasts.show(e.message));

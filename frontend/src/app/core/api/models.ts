@@ -199,16 +199,23 @@ export interface Day {
 
 // ── SRV-006, SRV-008 ──────────────────────────────────────────
 
+export type ChangeKind = 'NEW' | 'UP' | 'DOWN';
+
 export interface Stats {
   total: Money;
   dailyAverage: Money;
   count: number;
   extra: Money;
-  categories: { categoryId: string; total: Money; pct: number }[];
+  /** With the same days of the previous cycle (D-55), or null when there is none */
+  categories: { categoryId: string; total: Money; pct: number; previous?: Money | null; delta?: Money | null; kind?: ChangeKind | null }[];
   lastDays: { date: string; total: Money }[];
   trend: { cycleId: string; start: string; total: Money }[];
-  changes: { categoryId: string; current: Money; previous: Money; delta: Money; kind: 'NEW' | 'UP' | 'DOWN' }[];
+  changes: { categoryId: string; current: Money; previous: Money; delta: Money; kind: ChangeKind }[];
   hasPreviousCycle: boolean;
+  /** The days of each cycle that are compared, or null when the previous cycle counts whole */
+  comparedDays?: number | null;
+  /** The cycle has not ended: its total is "so far" */
+  running?: boolean;
 }
 
 export interface Receipt {

@@ -8,6 +8,7 @@ import { addDays, dayLabel, parseDate, weekdayDate } from '../../core/util/dates
 import { AED, formatMoney, moneyText } from '../../core/util/money';
 import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
 import { Gratitude } from '../gratitude/gratitude';
@@ -42,7 +43,7 @@ import { ExpensesStore } from './expenses-store';
 
     @if (lines().length) {
       <ul class="bd-lines" aria-label="العمليات">
-        @for (l of lines(); track $index) {
+        @for (l of lines(); track l) {
           <li>
             <button class="bd-line" type="button" [attr.aria-label]="'عدّل: ' + l.name" (click)="edit($index)">
               <span class="e" aria-hidden="true">{{ cat(l.categoryId).emoji }}</span>
@@ -162,6 +163,8 @@ export class BankDiffSheet {
   private readonly amountField = viewChild<ElementRef<HTMLInputElement>>('amountField');
 
   constructor() {
+    // an operation joins the list, the next one opens, the last one closes (D-57)
+    smoothRoom(() => [this.lines(), this.open(), this.editing(), this.suggestions(), this.hint()], '.bd-sum, .bd-lines, .bd-ed, .bd-edacts');
     const budgetId = this.store.budgetId();
     if (budgetId) void this.api.quick(budgetId).then((q) => this.order.set(q.categoryOrder), () => undefined);
     // The description's suggestions follow the category; one suggestion alone is taken (D-20)

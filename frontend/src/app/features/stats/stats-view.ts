@@ -12,6 +12,7 @@ import { MoneyView } from '../../shared/components/money';
 import { Toasts } from '../../shared/toast/toast';
 import { EntrySheets } from '../expenses/entry-sheets';
 import { ExpensesStore } from '../expenses/expenses-store';
+import { daysLeftLabel } from '../expenses/pace-rings';
 
 const R = 42;
 const CIRC = 2 * Math.PI * R;
@@ -25,6 +26,25 @@ export function categoryDays(days: Day[]): Day[] {
     .map((d) => ({ ...d, entries: d.entries.filter((e) => e.type === 'EXPENSE') }))
     .filter((d) => d.entries.length > 0)
     .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** "أول 25 يوم": the days compared of each cycle (D-55) */
+export function firstDays(n: number): string {
+  if (n <= 1) return 'أول يوم';
+  if (n === 2) return 'أول يومين';
+  return 'أول ' + n + (n <= 10 ? ' أيام' : ' يوم');
+}
+
+/** Where the previous cycle was, on a category's bar: the bar's whole width is the cycle's total */
+export function wasAt(previous: string | null | undefined, total: string): number | null {
+  const was = Number(previous ?? 0);
+  return was > 0 && Number(total) > 0 ? Math.min(100, (was / Number(total)) * 100) : null;
+}
+
+/** The curve in two parts: the finished cycles, and the way to the one still running (D-55) */
+export function splitLast(path: string, from: [number, number]): [string, string] {
+  const at = path.lastIndexOf('C');
+  return at < 0 ? ['', ''] : [path.slice(0, at).trim(), `M${from[0]} ${from[1]} ${path.slice(at)}`];
 }
 
 /**
@@ -89,9 +109,11 @@ export class StatsView {
     const mx = Math.max(1, ...tr.map((p) => Number(p.total)));
     const pts = tr.map((p, i) => [chartX(i, tr.length, left, right), base - Math.round(((base - top) * Number(p.total)) / mx)] as [number, number]);
     const line = pts.length > 1 ? smoothPath(pts, top, base) : '';
+    const running = !!this.stats()?.running;
+    const [done, soFar] = running && line ? splitLast(line, pts[pts.length - 2]) : [line, ''];
     const area = line ? `${line} L${pts[pts.length - 1][0]} ${base} L${pts[0][0]} ${base} Z` : '';
     return {
-      base, line, area,
+      base, line: done, soFar, area, running,
       points: tr.map((p, i) => {
         const pd = parseDate(p.start);
         return { x: pts[i][0], y: pts[i][1], last: i === tr.length - 1, val: chartNum(p.total),
@@ -100,7 +122,25 @@ export class StatsView {
     };
   });
 
+  /** What is compared with the previous cycle; nothing when there is none */
+  protected readonly compared = computed(() => {
+    const s = this.stats();
+    if (!s?.hasPreviousCycle || s.comparedDays === undefined) return null;
+    return s.comparedDays === null
+      ? { changes: 'مقارنة بالدورة السابقة كاملة', usage: 'الدورة السابقة كاملة' }
+      : { changes: firstDays(s.comparedDays) + ' من كل دورة', usage: 'الدورة السابقة في ' + firstDays(s.comparedDays) };
+  });
+
+  /** "الدورة الحالية إلى الآن، باقي 6 أيام", while the cycle runs */
+  protected readonly soFar = computed(() => {
+    if (!this.stats()?.running) return '';
+    const at = this.store.home()?.selected;
+    const left = at?.summary?.daysLeft;
+    return 'الدورة الحالية إلى الآن' + (left == null ? '' : '، ' + daysLeftLabel(left, at?.cycle?.expectedNextSalaryDate ?? null, this.today()));
+  });
+
   protected readonly sliceVar = sliceVar;
+  protected readonly wasAt = wasAt;
 
   /** D-39: the category opened in "usage by category" (one at a time), and the days loaded per category */
   protected readonly openCat = signal<string | null>(null);

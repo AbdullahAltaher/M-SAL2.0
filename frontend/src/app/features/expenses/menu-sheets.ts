@@ -7,6 +7,7 @@ import { IfService } from '../../core/permissions/if-service';
 import { shortArabicDate } from '../../core/util/dates';
 import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
+import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Dialogs } from '../../shared/sheet/dialogs';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
@@ -87,6 +88,10 @@ export class AccountsSheet {
   private readonly dialogs = inject(Dialogs);
   private readonly toasts = inject(Toasts);
 
+  constructor() {
+    smoothRoom(() => this.store.accounts(), '.m-list');
+  }
+
   protected async rename(id: string, name: string, version: number): Promise<void> {
     const n = await this.dialogs.prompt('الاسم الجديد:', name, 'إعادة تسمية');
     if (n) await this.save(() => this.api.patchAccount(id, { name: n, version }));
@@ -151,6 +156,11 @@ export class CategoriesSheet {
   private readonly dialogs = inject(Dialogs);
   private readonly toasts = inject(Toasts);
 
+  constructor() {
+    // a category moved up or down slides past the other (D-57)
+    smoothRoom(() => this.store.categories(), '.m-list');
+  }
+
   protected async move(i: number, d: number): Promise<void> {
     const ids = this.store.categories().map((c) => c.id);
     [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
@@ -207,6 +217,7 @@ export class NewCategorySheet {
   private readonly nameField = viewChild<ElementRef<HTMLInputElement>>('nameField');
 
   constructor() {
+    smoothRoom(() => this.error());
     afterNextRender(() => setTimeout(() => this.nameField()?.nativeElement.focus({ preventScroll: true }), 50));
   }
 
@@ -258,6 +269,10 @@ export class DeletedSheet implements OnInit {
   private readonly toasts = inject(Toasts);
   private readonly open = inject(EntrySheets);
   protected readonly list = signal<Entry[]>([]);
+
+  constructor() {
+    smoothRoom(() => this.list(), '.m-list');
+  }
 
   ngOnInit(): void {
     void this.load();
