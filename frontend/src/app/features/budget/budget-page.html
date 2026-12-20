@@ -28,7 +28,7 @@
         <div class="g-hero-label" dir="rtl">المتبقي</div>
         @if (ledger.totals(); as t) {
           <div class="g-hero-big" id="finalBalance" [class.over]="t.final < 0">
-            <span>@if (t.finalApprox) {<span class="approx">~</span>}{{ value(t.final) }}</span>
+            <span>@if (t.finalApprox) {<span class="approx">~</span>}<app-count [value]="t.final" [format]="plain" [whole]="true" /></span>
           </div>
         }
 
@@ -41,13 +41,20 @@
                    [value]="shown('salary', s.salaryRaw)" #sa [style.width.ch]="fieldWidth(shown('salary', s.salaryRaw), 3)"
                    (focus)="focusAmount('salary', s.salaryRaw, sa)" (input)="ledger.editSalary(typed(sa))" (blur)="blurAmount('salary', sa)">
           </label>
-          @if (progress().total) {
-            <span class="b-done" dir="rtl">صُرف <bdi dir="ltr">{{ progress().done }}</bdi> من <bdi dir="ltr">{{ progress().total }}</bdi> بنود</span>
-          }
         </div>
         <div class="g-bar" role="progressbar" aria-label="البنود المصروفة" aria-valuemin="0" [attr.aria-valuemax]="progress().total" [attr.aria-valuenow]="progress().done">
           <i [style.width.%]="progress().total ? (progress().done / progress().total) * 100 : 0"></i>
         </div>
+        @if (progress().total) {
+          <!-- as on the expenses' card: what is paid, and what is still to pay (R-BUD-07) -->
+          <div class="g-hero-foot">
+            <span class="b-done" dir="rtl">صُرف <bdi dir="ltr">{{ progress().done }}</bdi> من <bdi dir="ltr">{{ progress().total }}</bdi> بنود</span>
+            @let left = ledger.unpaid();
+            <span class="b-left" dir="rtl">
+              @if (left.count) {باقي عليك&nbsp;<bdi class="b-left-n" dir="ltr">@if (left.isApprox) {~}<app-count [value]="left.amount" [format]="plain" [whole]="true" /></bdi>} @else {<span class="b-left-all"><app-icon name="check" [size]="14" [sw]="2.6" />كل البنود مصروفة</span>}
+            </span>
+          </div>
+        }
       </div>
     </section>
     <!-- outside the card, which clips its content -->
@@ -82,25 +89,33 @@
           </button>
           <input class="title-input" dir="rtl" placeholder="اسم المجموعة" aria-label="اسم المجموعة"
                  [value]="g.title" #ti (input)="ledger.editTitle(g.id, ti.value)" (blur)="ledger.editTitle(g.id, ti.value, true)">
+          @let p = paid(g);
+          @if (p.total) {
+            <span class="b-gcount" dir="rtl" [class.all]="p.done === p.total"><bdi dir="ltr">{{ p.done }}</bdi> من <bdi dir="ltr">{{ p.total }}</bdi></span>
+          }
           @if (t) {
             <button class="b-gsum" type="button" dir="ltr" tabindex="-1" aria-hidden="true" [class.neg]="t.subtotal < 0" (click)="toggle(g.id)">
               @if (t.subtotalApprox) {<span class="approx">~</span>}{{ value(t.subtotal) }}
             </button>
           }
         </div>
-        <div class="g-col" [appCollapse]="isOpen(g.id)">
+        <div class="g-col" [class.open]="isOpen(g.id)" [inert]="!isOpen(g.id)" [attr.aria-hidden]="!isOpen(g.id)">
           <div class="b-gbody">
             <ul class="rows">
               @for (r of g.items; track r.id) {
-                <li class="row" [class.done]="r.isDone" [attr.data-row]="r.id">
+                <li class="row b-row" #row [class.done]="r.isDone" [attr.data-row]="r.id" [attr.data-back]="ledger.cameBack() === r.id ? '' : null"
+                    (appSwipeAway)="deleteItem(r, row)">
+                  <span class="b-red" data-red aria-hidden="true"><app-icon name="trash" [size]="20" /></span>
+                  <div class="b-front" data-front>
                   <button class="toggle" type="button" [class.done]="r.isDone" aria-label="تم الصرف" [attr.aria-pressed]="r.isDone"
                           (click)="ledger.toggleDone(r.id)"></button>
-                  <input class="name-input" dir="rtl" placeholder="البند" aria-label="اسم البند"
+                  <input class="name-input" dir="rtl" placeholder="البند" aria-label="اسم البند" enterkeyhint="next" (keydown.enter)="$event.preventDefault(); ai.focus()"
                          [value]="r.name" #ni (input)="ledger.editName(r.id, ni.value)" (blur)="ledger.editName(r.id, ni.value, true)">
                   <input class="amount-input" dir="ltr" inputmode="decimal" placeholder="0" aria-label="المبلغ"
                          [value]="shown(r.id, r.raw)" #ai
                          (focus)="focusAmount(r.id, r.raw, ai)" (input)="ledger.editAmount(r.id, typed(ai))" (blur)="blurAmount(r.id, ai)">
-                  <button class="icon-btn" type="button" aria-label="حذف البند" (click)="ledger.deleteItem(r.id)">×</button>
+                  </div>
+                  <span class="x-vh"><button type="button" (click)="deleteItem(r, row)">{{ 'حذف ' + (r.name || 'البند') }}</button></span>
                 </li>
               }
             </ul>

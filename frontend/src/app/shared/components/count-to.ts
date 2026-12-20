@@ -24,6 +24,8 @@ const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(pref
 export class CountTo {
   readonly value = input.required<number>();
   readonly format = input<(n: number) => string>(formatMoney);
+  /** Whole numbers on the way, then the exact value: the number does not change its width (D-59) */
+  readonly whole = input(false);
 
   private readonly shown = signal<number | null>(null);
   protected readonly bump = signal(false);
@@ -57,10 +59,11 @@ export class CountTo {
     requestAnimationFrame(() => this.bump.set(true));
     this.timer = setTimeout(() => this.bump.set(false), 950);
     const start = performance.now();
+    const unit = this.whole() ? 1 : 100;
     const step = (now: number) => {
       const k = Math.min(1, (now - start) / DURATION);
       const eased = k * k * (3 - 2 * k);
-      this.shown.set(k === 1 ? to : Math.round((from + (to - from) * eased) * 100) / 100);
+      this.shown.set(k === 1 ? to : Math.round((from + (to - from) * eased) * unit) / unit);
       if (k < 1) this.frame = requestAnimationFrame(step);
     };
     this.frame = requestAnimationFrame(step);

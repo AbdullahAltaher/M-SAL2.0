@@ -417,9 +417,21 @@ html[data-motion="to-home"]::view-transition-new(page){animation:.52s cubic-bezi
 .b-salary{display:inline-flex;align-items:baseline;gap:6px;min-width:0;cursor:text}
 .b-salary .b-salary-label{font:500 14px var(--ar);color:var(--x-on-hero-muted)}
 .b-salary .b-salary-amount{font:600 17px var(--num);font-variant-numeric:tabular-nums;text-align:left;border-bottom:1px dashed rgba(255,255,255,.55)}
-.b-done{white-space:nowrap}
+.b-done,.b-left{white-space:nowrap}
+/* one height, with a number or with "all paid", so nothing under the card moves */
+.b-hero .g-hero-foot{align-items:center;min-height:24px;margin-top:8px}
+.b-left>*{animation:fadeIn .36s var(--ease-fade)}
+.b-left,.b-left-all{display:inline-flex;align-items:center;gap:3px}
+.b-left-n{font:600 15px var(--num);font-variant-numeric:tabular-nums;color:#fff}
 .b-groups{display:flex;flex-direction:column;gap:12px}
+.b-groups{position:relative}
 .b-group{padding:4px 14px 4px 8px;border-radius:22px}
+/* its back is a layer of its own, which grows while the group opens (D-58, slide-cards.ts); the
+   content itself opens in one step */
+.g-card.b-group{isolation:isolate;background:none;border-color:transparent;box-shadow:none}
+.b-group::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:22px;background:var(--x-card);border:1px solid var(--x-line);box-shadow:var(--x-hi),var(--x-shadow)}
+.b-group .g-col,.b-group .g-col.open{transition:none}
+.b-group .g-col.open{height:auto}
 .b-ghead{display:flex;align-items:center;gap:2px;min-height:54px}
 .b-chev{flex:none;width:40px;height:40px;display:grid;place-items:center;background:none;border:none;border-radius:50%;color:var(--x-muted);cursor:pointer;transition:transform .36s var(--ease-out)}
 .b-chev:active{background:var(--x-field)}
@@ -429,6 +441,25 @@ html[data-motion="to-home"]::view-transition-new(page){animation:.52s cubic-bezi
 .b-gsum.neg{color:var(--x-exp)}
 .b-gbody{padding:0 8px 10px 0}
 .b-gbody .rows{margin-top:0}
+/* an item is dragged to the right to delete it, like an entry (D-59): its front follows the finger,
+   and the red comes in behind it from the left edge (swipe-away.ts writes --sx) */
+.row.b-row{position:relative;display:block;padding:0;overflow:hidden;touch-action:pan-y}
+.b-front{display:flex;align-items:center;gap:10px;min-height:50px;transform:translateX(var(--sx,0px));transition:transform .56s var(--ease-out)}
+.b-front input{touch-action:pan-y}
+.b-red{position:absolute;inset:3px 0;display:flex;align-items:center;justify-content:flex-start;padding:0 16px;border-radius:14px;background:#C73A2E;color:#fff;transform:translateX(calc(var(--sx,0px) - 100% - 6px));transition:transform .56s var(--ease-out)}
+.b-red svg{opacity:.6;transform:scale(.86);transition:opacity .3s,transform .38s cubic-bezier(.34,1.25,.5,1)}
+.b-row.armed .b-red svg{opacity:1;transform:scale(1.2)}
+.b-row.dragging .b-front,.b-row.dragging .b-red{transition:none}
+/* the amounts, the group's sum and what is left after it are one column */
+.b-gbody .amount-input,.b-ghead .b-gsum,.b-gbody .rest-val{width:96px;text-align:right}
+.b-ghead .title-input,.b-front .name-input{text-overflow:ellipsis}
+.b-gcount{flex:none;padding:0 4px;font:500 12.5px var(--ar);color:var(--x-muted);white-space:nowrap;transition:color .36s var(--ease-fade)}
+.b-gcount.all{color:var(--x-inc)}
+/* the circle is small, what a finger can press is not (D-58) */
+.b-gbody .toggle{position:relative}
+.b-gbody .toggle::before{content:"";position:absolute;inset:-11px -10px -11px -12px}
+.b-gfoot .add-row-btn{position:relative}
+.b-gfoot .add-row-btn::before{content:"";position:absolute;inset:-6px -12px -6px -24px}
 .b-gfoot{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .b-gdel{min-height:40px;padding:0 2px;background:none;border:none;color:var(--x-muted);font:500 13px var(--ar);cursor:pointer}
 .b-gdel:active{color:var(--x-exp)}
@@ -645,8 +676,8 @@ app-day-strip{display:block;animation:stripIn .44s var(--ease-out)}
 /* the review cards (B-18, "الشكل أ") */
 .pc-intro{margin:2px 6px 12px;color:var(--x-muted);font:400 14px/1.6 var(--ar)}
 .pc-list{display:flex;flex-direction:column;gap:12px}
-/* its back is a layer of its own, which stretches while something opens inside (D-56, card-motion.ts) */
-.pc::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:24px;background:var(--x-card);border:1px solid var(--x-line);box-shadow:var(--x-hi),var(--x-shadow);transform-origin:50% 0}
+/* its back is a layer of its own, which stretches while something opens inside (D-56, slide-cards.ts) */
+.pc::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:24px;background:var(--x-card);border:1px solid var(--x-line);box-shadow:var(--x-hi),var(--x-shadow)}
 .pc{position:relative;isolation:isolate;display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:24px;border:1px solid transparent;transition:opacity .42s var(--ease-fade),transform .42s var(--ease-out)}
 /* on its way out (.3s, PendingCard LEAVE_MS): "تجاهل" slides aside; "اعتماد" draws in to its button, where the coin starts (D-48) */
 .pc.leaving{opacity:0;transform:translateX(24px) scale(.97);pointer-events:none;transition:opacity .3s cubic-bezier(.4,0,.6,1),transform .3s cubic-bezier(.4,0,.6,1)}
@@ -669,7 +700,6 @@ app-day-strip{display:block;animation:stripIn .44s var(--ease-out)}
 .pc-chip.empty svg{color:inherit}
 .pc-chip[aria-expanded="true"] app-icon:last-child svg{transform:rotate(180deg)}
 .pc-hint{color:var(--x-muted);font:400 12.5px var(--ar)}
-.pc-out{position:absolute;pointer-events:none}
 .pc-chip svg{transition:transform .36s var(--ease-out)}
 .pc-remember{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:16px;background:var(--x-tile)}
 .pc-rl{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;font:600 14px var(--ar)}

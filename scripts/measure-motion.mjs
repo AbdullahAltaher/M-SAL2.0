@@ -3,7 +3,7 @@
 // (frontend/dev/mock-api.js). Writes the frames, log.txt and sheet.html (the frames side by side)
 // to the temp folder, and prints what moved.
 //   node scripts/measure-motion.mjs <scenario> [server delay ms] [frames to show, such as 0,200,400]
-//   scenarios: add, approve, approve3, approve-fail, more, swap, menu, days, pick, date, remember, day, filter, settle, tab, section, stats, sheet-close, copy, delete, undo
+//   scenarios: fold, item, item-swipe, add, approve, approve3, approve-fail, more, swap, menu, days, pick, date, remember, day, filter, settle, tab, section, stats, sheet-close, copy, delete, undo
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,16 @@ const more = `all('.xbar .xi').at(-1).click()`;
 const swipe = (to) => `await (async()=>{Element.prototype.setPointerCapture=()=>{}; const row=all('li.x-row')[1], b=row.getBoundingClientRect(), y=b.top+30, x=b.left+b.width/2;
   const ev=(t,dx)=>row.dispatchEvent(new PointerEvent(t,{pointerId:7,pointerType:'touch',clientX:x+dx,clientY:y,bubbles:true}));
   ev('pointerdown',0); for(let i=1;i<=12;i++){ev('pointermove',${to}*i/12); await wait(12)} ev('pointerup',${to});})();`;
+// a budget as long as a real one (made-up names and amounts)
+const bigBudget = `__mock.groups=[...Array(7)].map((_,g)=>({id:'bg'+g,title:'مجموعة '+(g+1),sortOrder:g,version:0,items:[...Array(8)].map((_,i)=>({id:'bi'+g+'x'+i,name:'بند '+(i+1),amount:String(50*(i+1))+'.00',isApprox:false,isDone:i%3===0,sortOrder:i,version:0}))}));
+  all('.tab')[1].click(); await wait(1500); all('.tab')[0].click(); await wait(2500);`;
 const SCENARIOS = {
+  fold: { go: '/budget', before: bigBudget + `scrollTo(0,150); await wait(500);`, run: `all('.b-chev')[0].click(); setTimeout(()=>all('.b-chev')[0].click(),1300)` },
+  item: { go: '/budget', before: bigBudget + `scrollTo(0,420); await wait(500);`, run: `all('.add-row-btn')[0].click(); setTimeout(()=>all('.b-group')[0].querySelectorAll('.row .x-vh button')[2].click(),1600)` },
+  // an item of the budget is dragged away, then brought back
+  'item-swipe': { go: '/budget', before: bigBudget + `scrollTo(0,150); await wait(500);`, run: `await (async()=>{Element.prototype.setPointerCapture=()=>{}; const row=all('.b-group .row')[2], b=row.getBoundingClientRect(), y=b.top+b.height/2, x=b.left+60;
+    const ev=(t,dx)=>row.dispatchEvent(new PointerEvent(t,{pointerId:7,pointerType:'touch',clientX:x+dx,clientY:y,bubbles:true}));
+    ev('pointerdown',0); for(let i=1;i<=16;i++){ev('pointermove',9*i); await wait(16)} ev('pointerup',144);})(); setTimeout(()=>q('.t-act').click(),1700);` },
   copy: { go: '/expenses/entries', run: swipe(-120) }, delete: { go: '/expenses/entries', run: swipe(120) },
   undo: { go: '/expenses/entries', before: swipe(120) + `; await wait(1800);`, run: `q('.t-act').click()` },
   add: { go: '/expenses/home', before: `__mock.pending=[]; __mock.bankBalance=null; q('.fab').click(); await wait(1200); all('.es-key')[1].click(); all('.es-cats button').find(b=>b.textContent.includes('أكل')).click(); await wait(900);

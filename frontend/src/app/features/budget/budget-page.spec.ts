@@ -6,7 +6,9 @@ import { provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { Budget } from '../../core/api/models';
 import { BudgetsStore } from '../../core/data/budgets-store';
+import { Toasts } from '../../shared/toast/toast';
 import { BudgetPage } from './budget-page';
+import { LedgerStore } from './ledger-store';
 
 const item = (id: string, name: string, amount: string, isDone: boolean) =>
   ({ id, name, amount, isApprox: false, isDone, sortOrder: 1, version: 0 });
@@ -46,6 +48,45 @@ describe('BudgetPage (DESIGN.md D-05, D-14)', () => {
     expect(el.querySelector('#finalBalance')?.textContent?.trim()).toBe('300');
     expect(el.querySelector<HTMLInputElement>('#salaryAmount')?.value).toBe('1,000');
     expect(el.querySelector('.b-done')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('صُرف 1 من 3 بنود');
+  });
+
+  it('says what is still to pay, and how many of each group are paid (R-BUD-07)', async () => {
+    const { fixture, el } = await render();
+    const text = (s: string) => el.querySelector(s)?.textContent?.replace(/\s+/g, ' ').trim();
+    expect(text('.b-left')).toBe('باقي عليك 300');
+    expect([...el.querySelectorAll('.b-gcount')].map((c) => c.textContent?.trim())).toEqual(['1 من 2', '0 من 1']);
+    const ledger = TestBed.inject(LedgerStore);
+    ledger.state.update((s) => s && { ...s, groups: s.groups.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, isDone: true })) })) });
+    fixture.detectChanges();
+    expect(text('.b-left')).toBe('كل البنود مصروفة');
+    expect(el.querySelectorAll('.b-gcount.all')).toHaveLength(2);
+  });
+
+  it('deletes an item dragged to the right, and "تراجع" brings it back (D-59)', async () => {
+    const { fixture, el } = await render();
+    const row = () => el.querySelector<HTMLElement>('[data-row="i1"]');
+    const drag = (to: number, up = true) => {
+      const at = (type: string, x: number) => row()!.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: 'touch', clientX: 50 + x, clientY: 10, bubbles: true }));
+      at('pointerdown', 0);
+      at('pointermove', 20);
+      at('pointermove', to);
+      if (up) at('pointerup', to);
+      fixture.detectChanges();
+    };
+    drag(60);
+    expect(row()).not.toBeNull();
+    expect(row()!.style.getPropertyValue('--sx')).toBe('');
+    drag(-200);
+    expect(row()).not.toBeNull();
+    drag(140, false);
+    expect(row()!.classList).toContain('armed');
+    drag(140);
+    expect(row()).toBeNull();
+    const toasts = TestBed.inject(Toasts);
+    expect(toasts.current()?.text).toBe('حُذف «إيجار»');
+    toasts.act();
+    fixture.detectChanges();
+    expect(row()).not.toBeNull();
   });
 
   it('folds a group, and keeps it folded on this device', async () => {

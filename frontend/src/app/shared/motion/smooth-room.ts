@@ -11,7 +11,7 @@ const SWAP_AFTER_MS = 50;
 
 const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-interface Place { top: number; left: number; width: number; height: number; scroll: number }
+export interface Place { top: number; left: number; width: number; height: number; scroll: number }
 interface Box { height: number; kids: Map<HTMLElement, Place> }
 
 const running = new WeakMap<Element, Animation>();
@@ -100,7 +100,7 @@ function slide(el: HTMLElement, dx: number, dy: number): void {
 }
 
 /** A picture of what went, in its old place in the box, which fades and cannot be touched */
-function fadeOut(box: HTMLElement, kid: HTMLElement, at: Place): void {
+export function fadeOut(box: HTMLElement, kid: HTMLElement, at: Place, delay = 0, duration = 170): HTMLElement {
   const ghost = kid.cloneNode(true) as HTMLElement;
   ghost.classList.add('x-out');
   ghost.setAttribute('aria-hidden', 'true');
@@ -116,6 +116,7 @@ function fadeOut(box: HTMLElement, kid: HTMLElement, at: Place): void {
   const here = box.getBoundingClientRect();
   ghost.style.top = here.top + at.top - zero.top + 'px';
   ghost.style.left = here.left + at.left - zero.left + 'px';
-  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, easing: OUT_EASE, fill: 'forwards' })
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration, delay, easing: OUT_EASE, fill: 'both' })
     .finished.catch(() => undefined).finally(() => ghost.remove());
+  return ghost;
 }

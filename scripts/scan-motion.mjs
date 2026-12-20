@@ -15,6 +15,11 @@ const more = `all('.xbar .xi').at(-1).click()`;
 const close = `q('.sheet-x').click()`;
 const row = (t) => `${more}; await wait(1100); tap('${t}','.g-mrow')`;
 
+/** A finger drags the first item of the budget to the right, and lets go */
+const swipeRow = `await (async()=>{Element.prototype.setPointerCapture=()=>{}; const row=q('.b-group.open .row'), b=row.getBoundingClientRect(), y=b.top+b.height/2, x=b.left+60;
+  const ev=(t,dx)=>row.dispatchEvent(new PointerEvent(t,{pointerId:7,pointerType:'touch',clientX:x+dx,clientY:y,bubbles:true}));
+  ev('pointerdown',0); for(let i=1;i<=12;i++){ev('pointermove',11*i); await wait(14)} ev('pointerup',132);})()`;
+
 /** Each group starts from a fresh page; [what it is, what to do] */
 const GROUPS = {
   home: ['/expenses/home', [
@@ -50,7 +55,7 @@ const GROUPS = {
     ['group folds', `all('.b-chev')[0].click()`], ['group opens', `all('.b-chev')[0].click()`], ['another group', `all('.b-chev')[1].click()`],
     ['tools open', `q('.b-tools').click()`], ['tools close', `q('.b-tools').click()`], ['item done', `q('.row .toggle').click()`],
     ['item added', `if(!q('.b-group.open')) all('.b-chev')[0].click(); await wait(700); mark(); q('.b-group.open .add-row-btn').click()`],
-    ['item deleted', `all('.b-group.open .row .icon-btn').at(-1).click()`], ['group added', `q('.b-addgroup').click()`]]],
+    ['item deleted', `all('.b-group.open .row .x-vh button').at(-1).click()`], ['it is brought back', `q('.t-act')?.click()`], ['a filled item is dragged away', swipeRow], ['brought back', `q('.t-act').click()`], ['group added', `q('.b-addgroup').click()`]]],
   more: ['/expenses/home', [
     ['menu opens', more], ['accounts', `tap('الحسابات','.g-mrow')`], ['closes', close], ['categories', row('الفئات')], ['closes ', close],
     ['deleted', row('المحذوفات')], ['closes  ', close], ['cycle', row('تعديل الدورة')], ['closes   ', close], ['receipt', row('الإيصال')], ['closes    ', close]]],

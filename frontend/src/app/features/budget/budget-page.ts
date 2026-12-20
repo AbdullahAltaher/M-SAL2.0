@@ -1,18 +1,19 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal } from '@angular/core';
+import { ApplicationRef, ChangeDetectionStrategy, Component, ElementRef, Injector, computed, effect, inject, signal, untracked } from '@angular/core';
 
 import { ApiError } from '../../core/api/api-error';
 import { BudgetsStore } from '../../core/data/budgets-store';
 import { CardPhoto, CardPhotos, budgetPhotoKey } from '../../core/photos/card-photos';
 import { parseLedgerAmount, toLatinDigits } from '../../core/util/amounts';
 import { CardPhotoSheet } from '../../shared/components/card-photo-sheet';
+import { CountTo } from '../../shared/components/count-to';
 import { Icon } from '../../shared/components/icon';
-import { Collapse } from '../../shared/directives/collapse';
-import { smoothRoom } from '../../shared/motion/smooth-room';
+import { SwipeAway } from '../../shared/directives/swipe-away';
+import { slideCards } from '../../shared/motion/slide-cards';
 import { Dialogs } from '../../shared/sheet/dialogs';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
 import { ImportExport } from '../settings/import-export';
-import { LedgerGroup, LedgerStore, displayRaw } from './ledger-store';
+import { LedgerGroup, LedgerItem, LedgerStore, displayRaw } from './ledger-store';
 
 const NF = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 /** Folded groups, per device (a list of group ids), never under a "mizaniya" key (CLAUDE.md rule 15) */
@@ -29,7 +30,7 @@ type Tool = 'newMonth' | 'receipt' | 'export' | 'import';
  */
 @Component({
   selector: 'app-budget-page',
-  imports: [Icon, Collapse],
+  imports: [Icon, CountTo, SwipeAway],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './budget-page.html',
   host: { '(document:pointerdown)': 'outside($event)' },
@@ -41,6 +42,7 @@ export class BudgetPage {
   private readonly dialogs = inject(Dialogs);
   private readonly sheets = inject(Sheets);
   private readonly toasts = inject(Toasts);
+  private readonly app = inject(ApplicationRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** The amount field being edited ("salary" or an item id) shows the raw text */
@@ -64,8 +66,15 @@ export class BudgetPage {
   private readonly shape = computed(() => this.ledger.state()?.groups.map((g) => g.id + ':' + g.items.map((i) => i.id)).join() ?? '');
 
   constructor() {
-    // an item or a group that is added or deleted (D-57)
-    smoothRoom(() => this.shape(), '.b-groups, .rows');
+    // a group that folds or opens, an item or a group that is added or deleted: the cards slide, and
+    // each item shows as its place is uncovered (D-58). It runs before the page is drawn again
+    const injector = inject(Injector);
+    effect(() => {
+      this.shape();
+      this.folded();
+      const list = this.host.querySelector<HTMLElement>('.b-groups');
+      if (list) untracked(() => slideCards(list, injector, '.b-ghead, .row, .b-gfoot, .tline.rest'));
+    });
     effect(() => {
       this.budgets.currentId();
       void this.ledger.load().catch((e: ApiError) => this.toasts.show(e.message));
@@ -103,6 +112,8 @@ export class BudgetPage {
   protected value(n: number | undefined): string {
     return NF.format(n ?? 0);
   }
+
+  protected readonly plain = (n: number): string => NF.format(n);
 
   /** The fields inside the card are as wide as their text, so they read as text, not boxes. */
   protected fieldWidth(text: string, min: number): number {
@@ -148,10 +159,27 @@ export class BudgetPage {
     }
   }
 
-  protected async addItem(groupId: string): Promise<void> {
+  /** It goes the way it was dragged, and "تراجع" brings it back to its place (D-59) */
+  protected deleteItem(item: LedgerItem, row: HTMLElement): void {
+    row.dataset['swept'] = '1';
+    const undo = this.ledger.deleteItem(item.id);
+    if (!undo) return;
+    const name = item.name.trim();
+    this.toasts.show(name ? `حُذف «${name}»` : 'حُذف البند', { action: { label: 'تراجع', run: undo }, rise: 300 });
+  }
+
+  /** "2 من 3" beside a group's name */
+  protected paid(g: LedgerGroup): { done: number; total: number } {
+    return { done: g.items.filter((i) => i.isDone).length, total: g.items.length };
+  }
+
+  /** The new row shows and takes the focus inside the tap, so the iPhone opens its keyboard (D-58) */
+  protected addItem(groupId: string): void {
     if (!this.isOpen(groupId)) this.toggle(groupId);
-    const id = await this.ledger.addItem(groupId);
-    this.focusLater(`[data-row="${id}"] .name-input`);
+    const { id, saved } = this.ledger.addItem(groupId);
+    this.app.tick();
+    this.host.querySelector<HTMLInputElement>(`[data-row="${id}"] .name-input`)?.focus();
+    saved.catch((e: ApiError) => this.toasts.show(e.message));
   }
 
   protected async addGroup(): Promise<void> {
