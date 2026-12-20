@@ -14,6 +14,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
@@ -23,7 +24,7 @@ import com.abdullah.msal2.expenses.EntryData;
 import com.abdullah.msal2.system.money.Money;
 
 /**
- * R-STA-01 to R-STA-05, ported from M-SAL's test/expenses.test.js, plus the examples in
+ * R-STA-01 to R-STA-06, ported from M-SAL's test/expenses.test.js, plus the examples in
  * BUSINESS_RULES.md.
  */
 class StatsTest {
@@ -111,12 +112,90 @@ class StatsTest {
 		List<EntryData> list = List.of(in("food", "1", "2026-08-05", "100"), in("fuel", "2", "2026-08-06", "50"),
 				in("gone", "3", "2026-08-07", "30"), in("food", "4", "2026-09-05", "160"),
 				in("fuel", "5", "2026-09-06", "50"), in("coffee", "6", "2026-09-07", "80"));
-		assertThat(Stats.changes(cycles, list, id("b")))
+		// b has run longer than a, so a counts whole, as M-SAL always did
+		assertThat(Stats.compare(cycles, list, id("b"), d("2026-10-20")).orElseThrow().changes())
 				.extracting(Stats.CategoryChange::categoryId, Stats.CategoryChange::kind, c -> c.delta().intValue())
 				.containsExactly(tuple(id("coffee"), Stats.ChangeKind.NEW, 80), tuple(id("food"), Stats.ChangeKind.UP, 60),
 						tuple(id("gone"), Stats.ChangeKind.DOWN, -30));
-		assertThat(Stats.changes(cycles, list, id("a"))).isEmpty();
-		assertThat(Stats.changes(cycles, list, id("zzz"))).isEmpty();
+		assertThat(Stats.compare(cycles, list, id("a"), d("2026-10-20"))).isEmpty();
+		assertThat(Stats.compare(cycles, list, id("zzz"), d("2026-10-20"))).isEmpty();
+	}
+
+	// ── R-STA-05, D-55: the same days of both cycles ────────────
+
+	private static final List<CycleData> TWO = List.of(cyc("a", "2026-08-01"), cyc("b", "2026-09-01"));
+
+	@Test
+	void aRunningCycleIsComparedWithTheSameDaysOfThePreviousOne() {
+		// food: 520 in the first 25 days of August and 180 after them; 600 so far in September
+		List<EntryData> list = List.of(in("food", "1", "2026-08-05", "500"), in("food", "2", "2026-08-25", "20"),
+				in("food", "3", "2026-08-26", "180"), in("food", "4", "2026-09-10", "600"));
+		Stats.Comparison c = Stats.compare(TWO, list, id("b"), d("2026-09-25")).orElseThrow();
+		assertThat(c.days()).isEqualTo(25);
+		assertThat(c.changes()).extracting(Stats.CategoryChange::kind, x -> x.current().intValue(),
+				x -> x.previous().intValue(), x -> x.delta().intValue())
+				.containsExactly(tuple(Stats.ChangeKind.UP, 600, 520, 80));
+		// the first day: one day of each
+		assertThat(Stats.compare(TWO, list, id("b"), d("2026-09-01")).orElseThrow().days()).isEqualTo(1);
+	}
+
+	@Test
+	void aCategorySpentLaterInThePreviousCycleIsNeitherADropNorNew() {
+		List<EntryData> list = List.of(in("rent", "1", "2026-08-28", "900"), in("gym", "2", "2026-08-28", "200"),
+				in("gym", "3", "2026-09-05", "200"), in("gift", "4", "2026-09-06", "50"));
+		Stats.Comparison c = Stats.compare(TWO, list, id("b"), d("2026-09-10")).orElseThrow();
+		assertThat(c.changes()).as("the rent's day has not come; the gym is not new, only earlier")
+				.extracting(Stats.CategoryChange::categoryId, Stats.CategoryChange::kind)
+				.containsExactly(tuple(id("gym"), Stats.ChangeKind.UP), tuple(id("gift"), Stats.ChangeKind.NEW));
+	}
+
+	@Test
+	void aFinishedCycleIsComparedWhole() {
+		List<CycleData> cycles = List.of(cyc("a", "2026-08-01"), cyc("b", "2026-09-01"), cyc("c", "2026-10-01"));
+		List<EntryData> list = List.of(in("food", "1", "2026-08-31", "100"), in("food", "2", "2026-09-30", "160"));
+		Stats.Comparison c = Stats.compare(cycles, list, id("b"), d("2026-10-01")).orElseThrow();
+		assertThat(c.days()).isNull();
+		assertThat(c.changes()).extracting(x -> x.delta().intValue()).containsExactly(60);
+		assertThat(Stats.isRunning(cycles, cycles.get(1), d("2026-09-30"))).as("its last day").isTrue();
+		assertThat(Stats.isRunning(cycles, cycles.get(1), d("2026-10-01"))).isFalse();
+		assertThat(Stats.isRunning(cycles, cycles.get(2), d("2027-01-01"))).isTrue();
+	}
+
+	@Test
+	void aCycleThatRanLongerThanThePreviousOneTakesItWhole() {
+		// August has 31 days
+		List<EntryData> list = List.of(in("food", "1", "2026-08-31", "100"), in("food", "2", "2026-09-02", "40"));
+		assertThat(Stats.compare(TWO, list, id("b"), d("2026-09-30")).orElseThrow().days()).isEqualTo(30);
+		for (String today : new String[] { "2026-10-01", "2026-10-05" }) {
+			Stats.Comparison c = Stats.compare(TWO, list, id("b"), d(today)).orElseThrow();
+			assertThat(c.days()).isNull();
+			assertThat(c.changes()).extracting(x -> x.delta().intValue()).containsExactly(-60);
+		}
+	}
+
+	@Test
+	void entriesDatedAfterTodayWaitForTheirDay() {
+		List<EntryData> list = List.of(in("food", "1", "2026-08-03", "100"), in("food", "2", "2026-09-03", "130"),
+				in("food", "3", "2026-09-20", "500"));
+		assertThat(Stats.compare(TWO, list, id("b"), d("2026-09-10")).orElseThrow().changes())
+				.extracting(x -> x.delta().intValue()).containsExactly(30);
+	}
+
+	// ── R-STA-06: usage by category ─────────────────────────────
+
+	@Test
+	void eachCategoryCarriesWhatItHadInTheSameDaysOfThePreviousCycle() {
+		List<EntryData> list = List.of(in("food", "1", "2026-08-05", "520"), in("fuel", "2", "2026-08-06", "240"),
+				in("food", "3", "2026-09-05", "600"), in("fuel", "4", "2026-09-06", "240"),
+				in("gift", "5", "2026-09-07", "120"));
+		List<CategoryTotals.CategoryTotal> totals = CategoryTotals.of(list.subList(2, 5));
+		assertThat(Stats.uses(totals, Stats.compare(TWO, list, id("b"), d("2026-09-25"))))
+				.extracting(Stats.CategoryUse::categoryId, u -> u.previous().intValue(), u -> u.delta().intValue(),
+						Stats.CategoryUse::kind)
+				.containsExactly(tuple(id("food"), 520, 80, Stats.ChangeKind.UP), tuple(id("fuel"), 240, 0, null),
+						tuple(id("gift"), 0, 120, Stats.ChangeKind.NEW));
+		assertThat(Stats.uses(totals, Optional.empty())).as("the first cycle has nothing to compare with")
+				.allSatisfy(u -> assertThat(u.previous()).isNull());
 	}
 
 	// ── R-STA-01: overview ──────────────────────────────────────

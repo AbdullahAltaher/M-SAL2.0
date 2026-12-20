@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,7 +20,7 @@ import com.abdullah.msal2.expenses.EntryData;
 import com.abdullah.msal2.system.money.Money;
 
 /**
- * The statistics of one cycle or of "no cycle" (R-STA-01 to R-STA-05), from M-SAL's
+ * The statistics of one cycle or of "no cycle" (R-STA-01 to R-STA-06), from M-SAL's
  * {@code renderStatsView}, {@code lastDays}, {@code cycleTrend} and {@code categoryChanges}.
  */
 public final class Stats {
@@ -51,6 +52,24 @@ public final class Stats {
 	}
 
 	public record CategoryChange(UUID categoryId, BigDecimal current, BigDecimal previous, BigDecimal delta,
+			ChangeKind kind) {
+	}
+
+	/**
+	 * @param days     how many days of each cycle are compared, or null when the previous cycle counts whole
+	 * @param changes  biggest change first, a change of 0 left out. The screen shows the first 5
+	 * @param previous the previous cycle's spending per category in those days
+	 */
+	public record Comparison(Integer days, List<CategoryChange> changes, Map<UUID, BigDecimal> previous) {
+	}
+
+	/**
+	 * One category in "usage by category" (R-STA-06).
+	 *
+	 * @param previous the same days of the previous cycle, or null when there is none
+	 * @param kind     null when nothing changed, or there is no previous cycle
+	 */
+	public record CategoryUse(UUID categoryId, BigDecimal total, int pct, BigDecimal previous, BigDecimal delta,
 			ChangeKind kind) {
 	}
 
@@ -119,19 +138,42 @@ public final class Stats {
 	}
 
 	/**
-	 * Category changes against the previous cycle (R-STA-05): NEW, UP or DOWN, biggest change
-	 * first. A change of 0 is left out. Empty for the first cycle. The screen shows the first 5.
+	 * The cycle against the one before it (R-STA-05), over the same number of days (DESIGN.md
+	 * D-55): on day 25 of a cycle, its first 25 days against the first 25 of the previous one.
+	 * Once the cycle is over, or has run longer than the previous one, that one counts whole.
+	 * Entries dated after today wait for their day.
+	 *
+	 * @return empty for the first cycle
 	 */
-	public static List<CategoryChange> changes(List<CycleData> cycles, List<EntryData> entries, UUID cycleId) {
+	public static Optional<Comparison> compare(List<CycleData> cycles, List<EntryData> entries, UUID cycleId,
+			LocalDate today) {
 		List<CycleData> sorted = Cycles.sorted(cycles);
 		int i = indexOf(sorted, cycleId);
 		if (i <= 0) {
-			return List.of();
+			return Optional.empty();
 		}
+		CycleData cycle = sorted.get(i);
+		LocalDate previousStart = sorted.get(i - 1).startDate();
 		Cycles.Buckets buckets = Cycles.bucket(cycles, entries);
-		Map<UUID, BigDecimal> current = totalsByCategory(buckets.byCycle().get(sorted.get(i).id()));
-		Map<UUID, BigDecimal> previous = totalsByCategory(buckets.byCycle().get(sorted.get(i - 1).id()));
+		List<EntryData> mine = buckets.byCycle().get(cycle.id());
+		List<EntryData> before = buckets.byCycle().get(sorted.get(i - 1).id());
 
+		Integer days = null;
+		List<EntryData> sameDays = before;
+		if (isRunning(cycles, cycle, today)) {
+			mine = mine.stream().filter(e -> !e.date().isAfter(today)).toList();
+			long elapsed = Math.max(0, ChronoUnit.DAYS.between(cycle.startDate(), today) + 1);
+			if (elapsed < ChronoUnit.DAYS.between(previousStart, cycle.startDate())) {
+				days = (int) elapsed;
+				LocalDate end = previousStart.plusDays(elapsed);
+				sameDays = before.stream().filter(e -> e.date().isBefore(end)).toList();
+			}
+		}
+
+		Map<UUID, BigDecimal> current = totalsByCategory(mine);
+		Map<UUID, BigDecimal> previous = totalsByCategory(sameDays);
+		// "New" is a category the previous cycle did not have at all, not one that came later in it
+		Set<UUID> known = totalsByCategory(before).keySet();
 		Set<UUID> categories = new LinkedHashSet<>(current.keySet());
 		categories.addAll(previous.keySet());
 		List<CategoryChange> changes = new ArrayList<>();
@@ -142,12 +184,35 @@ public final class Stats {
 			if (delta.signum() == 0) {
 				continue;
 			}
-			ChangeKind kind = prev.signum() == 0 ? ChangeKind.NEW : delta.signum() > 0 ? ChangeKind.UP : ChangeKind.DOWN;
+			ChangeKind kind = !known.contains(category) ? ChangeKind.NEW
+					: delta.signum() > 0 ? ChangeKind.UP : ChangeKind.DOWN;
 			changes.add(new CategoryChange(category, cur, prev, delta, kind));
 		}
 		changes.sort(Comparator.comparing((CategoryChange c) -> c.delta().abs()).reversed()
 				.thenComparing(c -> c.categoryId().toString()));
-		return changes;
+		return Optional.of(new Comparison(days, changes, previous));
+	}
+
+	/** The cycle has not ended yet: its total is "so far", not a whole cycle's. */
+	public static boolean isRunning(List<CycleData> cycles, CycleData cycle, LocalDate today) {
+		LocalDate lastDay = Cycles.bounds(cycles, cycle).lastDay();
+		return lastDay == null || !lastDay.isBefore(today);
+	}
+
+	/** Each category of the cycle, with what it had in the previous one (R-STA-06). */
+	public static List<CategoryUse> uses(List<CategoryTotals.CategoryTotal> totals, Optional<Comparison> comparison) {
+		return totals.stream().map(t -> {
+			if (comparison.isEmpty()) {
+				return new CategoryUse(t.categoryId(), t.total(), t.pct(), null, null, null);
+			}
+			Optional<CategoryChange> change = comparison.get().changes().stream()
+					.filter(c -> c.categoryId().equals(t.categoryId()))
+					.findFirst();
+			return new CategoryUse(t.categoryId(), t.total(), t.pct(),
+					comparison.get().previous().getOrDefault(t.categoryId(), Money.ZERO),
+					change.map(CategoryChange::delta).orElse(Money.ZERO),
+					change.map(CategoryChange::kind).orElse(null));
+		}).toList();
 	}
 
 	private static Map<UUID, BigDecimal> totalsByCategory(List<EntryData> entries) {

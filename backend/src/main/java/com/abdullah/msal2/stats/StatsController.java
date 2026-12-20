@@ -24,7 +24,7 @@ import com.abdullah.msal2.system.access.CurrentUser;
 import com.abdullah.msal2.system.time.Today;
 
 /**
- * SRV-006: the statistics of one cycle, or of "no cycle", of an account (R-STA-01 to R-STA-05).
+ * SRV-006: the statistics of one cycle, or of "no cycle", of an account (R-STA-01 to R-STA-06).
  */
 @RestController
 @ServiceCode("SRV-006")
@@ -41,9 +41,14 @@ public class StatsController {
 		this.clock = clock;
 	}
 
+	/**
+	 * @param comparedDays the days of each cycle in {@code changes} and {@code categories[].previous}, or
+	 *                     null when the previous cycle counts whole
+	 * @param running      the cycle has not ended: the last point of {@code trend} is "so far"
+	 */
 	public record StatsResponse(BigDecimal total, BigDecimal dailyAverage, int count, BigDecimal extra,
-			List<CategoryTotals.CategoryTotal> categories, List<Stats.DayTotal> lastDays, List<Stats.CycleTotal> trend,
-			List<Stats.CategoryChange> changes, boolean hasPreviousCycle) {
+			List<Stats.CategoryUse> categories, List<Stats.DayTotal> lastDays, List<Stats.CycleTotal> trend,
+			List<Stats.CategoryChange> changes, boolean hasPreviousCycle, Integer comparedDays, boolean running) {
 	}
 
 	@GetMapping("/accounts/{accountId}/stats")
@@ -61,12 +66,14 @@ public class StatsController {
 		List<Stats.CycleTotal> trend = selected
 				.map(c -> Stats.trend(ledger.cycles(), ledger.entries(), c.id(), Stats.TREND_CYCLES))
 				.orElse(List.of());
-		List<Stats.CategoryChange> changes = selected
-				.map(c -> Stats.changes(ledger.cycles(), ledger.entries(), c.id()).stream().limit(CHANGES).toList())
+		Optional<Stats.Comparison> comparison = selected
+				.flatMap(c -> Stats.compare(ledger.cycles(), ledger.entries(), c.id(), today));
+		List<Stats.CategoryChange> changes = comparison.map(c -> c.changes().stream().limit(CHANGES).toList())
 				.orElse(List.of());
+		boolean running = selected.map(c -> Stats.isRunning(ledger.cycles(), c, today)).orElse(false);
 		boolean hasPrevious = trend.size() > 1;
 		return new StatsResponse(overview.total(), overview.dailyAverage(), overview.count(), overview.extra(),
-				CategoryTotals.of(list), Stats.lastDays(list, overview.firstDay(), overview.endDay(), Stats.LAST_DAYS),
-				trend, changes, hasPrevious);
+				Stats.uses(CategoryTotals.of(list), comparison), Stats.lastDays(list, overview.firstDay(), overview.endDay(), Stats.LAST_DAYS),
+				trend, changes, hasPrevious, comparison.map(Stats.Comparison::days).orElse(null), running);
 	}
 }

@@ -212,6 +212,29 @@ class EntryApiTest extends IntegrationTest {
 	}
 
 	@Test
+	void statsCompareTheSameDaysOfThePreviousCycle() throws Exception {
+		TestUser user = signUp("sara");
+		send(user, post("/api/v1/accounts/" + accountOf(user) + "/cycles"), Map.of("startDate", "2026-10-01", "allowance", "3000"))
+				.andExpect(status().isCreated());
+		businessRulesCycle(user);
+		// today is 11-11, day 11: October 11 counts, October 12 does not
+		add(user, entry(user, "100", "غدا", "2026-10-11"));
+		add(user, entry(user, "700", "وليمة", "2026-10-12"));
+		add(user, entry(user, "130", "غدا", "2026-11-05"));
+
+		String stats = "/api/v1/accounts/" + accountOf(user) + "/stats";
+		call(user, get(stats)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.comparedDays").value(11))
+				.andExpect(jsonPath("$.running").value(true))
+				.andExpect(jsonPath("$.changes[0].previous").value("100.00"))
+				.andExpect(jsonPath("$.changes[0].delta").value("30.00"))
+				.andExpect(jsonPath("$.changes[0].kind").value("UP"))
+				.andExpect(jsonPath("$.categories[0].previous").value("100.00"))
+				.andExpect(jsonPath("$.categories[0].delta").value("30.00"))
+				.andExpect(jsonPath("$.trend[0].total").value("800.00"));
+	}
+
+	@Test
 	void statsAndReceiptOfTheCycle() throws Exception {
 		TestUser user = signUp("sara");
 		businessRulesCycle(user);
@@ -229,7 +252,10 @@ class EntryApiTest extends IntegrationTest {
 				.andExpect(jsonPath("$.categories[1].pct").value(3))
 				.andExpect(jsonPath("$.lastDays.length()").value(7))
 				.andExpect(jsonPath("$.trend.length()").value(1))
-				.andExpect(jsonPath("$.hasPreviousCycle").value(false));
+				.andExpect(jsonPath("$.hasPreviousCycle").value(false))
+				.andExpect(jsonPath("$.comparedDays").doesNotExist())
+				.andExpect(jsonPath("$.categories[0].previous").doesNotExist())
+				.andExpect(jsonPath("$.running").value(true));
 
 		call(user, get("/api/v1/accounts/" + account + "/receipt")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.accountName").value("مصاريفي"))
