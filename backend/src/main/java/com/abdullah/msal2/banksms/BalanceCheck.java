@@ -25,6 +25,10 @@ import com.abdullah.msal2.system.money.Money;
  * matter. A debit with no message shows with the first message after it. A positive difference
  * means the bank holds less (expenses are missing), a negative one that it holds more.
  * <p>
+ * An accepted difference can go away by itself: 1000.00 more in the bank, skipped, then withdrawn
+ * with no message. Taken off the app still, it would turn into a false difference the other way.
+ * So it counts only while the bank still holds it ({@link #counts}).
+ * <p>
  * Nothing is compared without a balance, without an open cycle that started by today, with a
  * balance from another cycle (before a new salary, or the open cycle deleted), while a waiting
  * message is dated before the cycle (it will not count in it), or while a pasted message waits
@@ -35,11 +39,14 @@ public final class BalanceCheck {
 
 	/**
 	 * @param cycleId the open cycle the comparison is made in ("تخطَّ" keeps its offset there)
-	 * @param offset  the difference accepted with "تخطَّ" in this cycle, already in {@code app}
+	 * @param offset  the difference accepted with "تخطَّ" in this cycle, already in {@code app}; zero
+	 *                when it no longer counts
+	 * @param settled a difference was accepted, and the app matches the bank exactly without it: it
+	 *                is gone and can be forgotten
 	 * @param cycleStart the first day an operation of "سجّل الفرق" may have
 	 */
 	public record Result(BigDecimal bank, BigDecimal app, BigDecimal diff, UUID cycleId, BigDecimal offset,
-			LocalDate cycleStart) {
+			boolean settled, LocalDate cycleStart) {
 
 		public boolean matches() {
 			return diff.signum() == 0;
@@ -64,12 +71,29 @@ public final class BalanceCheck {
 		}
 		List<EntryData> done = entries.stream().filter(e -> !e.date().isAfter(today)).toList();
 		BigDecimal remaining = CycleSummary.of(cycles, open, done, today).remaining();
-		BigDecimal offset = open.id().equals(balance.offsetCycleId()) && balance.offset() != null
+		BigDecimal accepted = open.id().equals(balance.offsetCycleId()) && balance.offset() != null
 				? Money.round(balance.offset()) : Money.ZERO;
 		BigDecimal pending = Money.sum(waiting.stream().map(PendingEntries.Row::amount).toList());
-		BigDecimal app = Money.round(remaining.subtract(pending).subtract(offset));
+		BigDecimal held = Money.round(remaining.subtract(pending));
 		BigDecimal bank = Money.round(balance.bank());
-		return Optional.of(new Result(bank, app, Money.round(app.subtract(bank)), open.id(), offset, open.startDate()));
+		BigDecimal real = held.subtract(bank);
+		BigDecimal offset = counts(accepted, real) ? accepted : Money.ZERO;
+		BigDecimal app = Money.round(held.subtract(offset));
+		return Optional.of(new Result(bank, app, Money.round(app.subtract(bank)), open.id(), offset,
+				accepted.signum() != 0 && real.signum() == 0, open.startDate()));
+	}
+
+	/**
+	 * Does the accepted difference still count? Not once the app matches the bank without it, or
+	 * passed it by less than it was: 1000.00 more was skipped, then 1003.00 left the bank, so only
+	 * the 3.00 shows. When it passed by more, it is something else: a fee of 3.00 was skipped, then
+	 * 1000.00 came in, and that is 1000.00 and not 997.00.
+	 *
+	 * @param real what the app holds less the bank, without the accepted difference
+	 */
+	private static boolean counts(BigDecimal accepted, BigDecimal real) {
+		boolean passed = real.signum() != accepted.signum();
+		return !(passed && real.abs().compareTo(accepted.abs()) < 0);
 	}
 
 	/** The latest cycle, if it started by today: the one a balance is compared in. */

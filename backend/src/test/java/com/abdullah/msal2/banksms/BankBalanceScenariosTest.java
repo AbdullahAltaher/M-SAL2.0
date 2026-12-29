@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -340,5 +341,127 @@ class BankBalanceScenariosTest extends IntegrationTest {
 		shortcut(debitLeaving("10.00", "SAND KIOSK", "4990.00"))
 				.andExpect(jsonPath("$.message").value("طلب جديد: 10.00 د.إ · اختر الفئة"));
 		assertThat(diff(user)).isNull();
+	}
+
+	// ── A skipped difference that goes away by itself ───────────
+
+	private void skip(TestUser user, String diff) throws Exception {
+		send(user, post("/api/v1/accounts/" + accountOf(user) + "/bank-balance/skip"), Map.of("diff", diff))
+				.andExpect(status().isNoContent());
+	}
+
+	private String offset(TestUser user) {
+		return jdbc.queryForObject("select balance_offset::text from msal.sms_account_links where user_id = ?",
+				String.class, user.id());
+	}
+
+	/** 1000.00 came in with no message, showed with the next debit, and was skipped. App 2988.00, bank 3988.00. */
+	private TestUser thousandSkipped() throws Exception {
+		TestUser user = ready(false);
+		shortcut(debitLeaving("12.00", "BLUE FALCON CAFE", "3988.00")).andExpect(
+				jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة\nالبنك أكثر من التطبيق بـ 1,000.00 د.إ"));
+		skip(user, "-1000.00");
+		assertThat(diff(user)).isNull();
+		assertThat(offset(user)).isEqualTo("-1000.00");
+		approve(user, "BLUE FALCON CAFE", null);
+		return user;
+	}
+
+	@Test
+	void aSkippedDifferenceThatLeftTheBankDoesNotTurnAround() throws Exception {
+		TestUser user = thousandSkipped();
+		// while it is still in the bank, the next message shows nothing
+		shortcut(debitLeaving("8.00", "SAND KIOSK", "3980.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 8.00 د.إ · اختر الفئة"));
+		assertThat(offset(user)).isEqualTo("-1000.00");
+
+		// the 1000.00 is withdrawn (that message is ignored, B-20), then a debit: the two are the same
+		shortcut(debitLeaving("5.00", "PALM GROCERY", "2975.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 5.00 د.إ · اختر الفئة"));
+		assertThat(diff(user)).isNull();
+		assertThat(offset(user)).isEqualTo("0.00");
+
+		approve(user, "SAND KIOSK", null);
+		approve(user, "PALM GROCERY", null);
+		assertThat(diff(user)).isNull();
+		assertThat(kept(user)).isNull();
+
+		// and it is forgotten: a new difference is measured from zero, either way
+		shortcut(debitLeaving("5.00", "NEW SHOP", "2967.00"));
+		assertThat(diff(user)).isEqualTo("3.00");
+		shortcut(debitLeaving("5.00", "NEXT SHOP", "3962.00"));
+		assertThat(diff(user)).isEqualTo("-997.00");
+	}
+
+	@Test
+	void ignoringTheMessageThatTookTheSkippedAmountOut() throws Exception {
+		TestUser user = thousandSkipped();
+		// it leaves with a message this time, ignored because it is not to be recorded either
+		shortcut(debitLeaving("1000.00", "BIG SHOP", "2988.00"));
+		assertThat(diff(user)).isNull();
+		call(user, delete("/api/v1/pending-entries/" + pendingId(user, "BIG SHOP"))).andExpect(status().is2xxSuccessful());
+		assertThat(diff(user)).isNull();
+		assertThat(offset(user)).isEqualTo("0.00");
+	}
+
+	@Test
+	void whatIsLeftAfterASkippedDifferenceGoesShowsAlone() throws Exception {
+		TestUser user = thousandSkipped();
+		// 1000.00 withdrawn with a fee of 3.00: only the fee is missing
+		shortcut(debitLeaving("5.00", "PALM GROCERY", "2980.00"))
+				.andExpect(jsonPath("$.message").value("طلب جديد: 5.00 د.إ · اختر الفئة\nالبنك أقل من التطبيق بـ 3.00 د.إ"));
+		JsonNode b = getJson(user, "/api/v1/accounts/" + accountOf(user) + "/home").get("bankBalance");
+		assertThat(b.get("app").asString()).isEqualTo("2983.00");
+		assertThat(b.get("bank").asString()).isEqualTo("2980.00");
+
+		send(user, post("/api/v1/accounts/" + accountOf(user) + "/bank-balance/settle"), Map.of("diff", "3.00", "lines",
+				List.of(Map.of("amount", "3.00", "name", "رسوم", "categoryId", categoryOf(user, "cat_food"), "entryDate",
+						"2026-11-11")))).andExpect(status().is2xxSuccessful());
+		assertThat(diff(user)).isNull();
+		assertThat(offset(user)).isEqualTo("0.00");
+	}
+
+	@Test
+	void skippingWhatIsLeftReplacesTheOldDifference() throws Exception {
+		TestUser user = thousandSkipped();
+		shortcut(debitLeaving("5.00", "PALM GROCERY", "2980.00"));
+		skip(user, "3.00");
+		assertThat(offset(user)).isEqualTo("3.00");
+		shortcut(debitLeaving("5.00", "SAND KIOSK", "2975.00"));
+		assertThat(diff(user)).isNull();
+	}
+
+	@Test
+	void partOfASkippedDifferenceLeavingStillShows() throws Exception {
+		TestUser user = thousandSkipped();
+		// 600.00 of it withdrawn, or an expense with no message: the app cannot know, so it says so
+		shortcut(debitLeaving("5.00", "PALM GROCERY", "3383.00"));
+		assertThat(diff(user)).isEqualTo("600.00");
+		skip(user, "600.00");
+		assertThat(offset(user)).isEqualTo("-400.00");
+	}
+
+	@Test
+	void aMissedMessagePastedLaterKeepsTheSkippedDifference() throws Exception {
+		TestUser user = thousandSkipped();
+		// 1200.00 missed the shortcut, then 5.00 came: 200.00 more than the skipped 1000.00 is gone
+		shortcut(debitLeaving("5.00", "PALM GROCERY", "2783.00"));
+		assertThat(diff(user)).isEqualTo("200.00");
+		// the 1000.00 is still in the bank after all
+		paste(user, debitLeaving("1200.00", "OLD BOOKSHOP", "2788.00"));
+		approve(user, "OLD BOOKSHOP", null);
+		assertThat(diff(user)).isNull();
+		assertThat(offset(user)).isEqualTo("-1000.00");
+	}
+
+	@Test
+	void aLargeAmountAfterASmallSkippedFeeShowsWhole() throws Exception {
+		TestUser user = ready(false);
+		shortcut(debitLeaving("12.00", "BLUE FALCON CAFE", "2985.00"));
+		skip(user, "3.00");
+		// 1000.00 comes in: it is 1000.00, not 997.00 (the fee did not come back)
+		shortcut(debitLeaving("5.00", "SAND KIOSK", "3980.00"));
+		assertThat(diff(user)).isEqualTo("-1000.00");
+		assertThat(offset(user)).isEqualTo("3.00");
 	}
 }

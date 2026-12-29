@@ -510,7 +510,7 @@
 | `POST` | `/budgets/{budgetId}/merchant-keywords` | `{ keyword, categoryId | null }` ← `201` والكلمة بعد التنظيف. `null` = "اختر الفئة كل مرة" (B-15). الكلمة الموجودة تُنقل للفئة الجديدة |
 | `DELETE` | `/merchant-keywords/{id}` | حذف كلمة ← `204` |
 | `POST` | `/accounts/{accountId}/bank-balance/settle` | "سجّل الفرق" (B-24): `{ diff, lines: [{amount, categoryId, name, entryDate}] }` (1 إلى 20 سطراً) ← `201` و`{ entries, balance }`. كل سطر مصروف (أو **دخل** إذا `diff` سالب) بنفس `POST /entries`، كلها في transaction واحدة. المجموع = الفرق (`E006`)، والأيام من الدورة المفتوحة حتى اليوم (`E007`)، و`diff` نفس المعروض (`E005`) |
-| `POST` | `/accounts/{accountId}/bank-balance/skip` | "تخطَّ" (B-24): `{ diff }` ← `204`. يقبل الفرق للدورة المفتوحة |
+| `POST` | `/accounts/{accountId}/bank-balance/skip` | "تخطَّ" (B-24): `{ diff }` ← `204`. يقبل الفرق للدورة المفتوحة، ما دام في البنك (BANK-SMS.md 4.10) |
 
 - **`home`** (SRV-001) فيه `pendingCount`: طلبات الميزانية كلها، للشريط فوق بطاقة الحساب (B-04)، و`pendingTotal`: طلبات المستخدم في كل ميزانياته، للرقم على أيقونة التطبيق (B-22)، و`bankBalance`: `{ bank, app, diff, cycleStart }` إذا اختلف البنك عن التطبيق، وإلا `null` (B-24). `diff = app − bank`: موجب = البنك أقل.
 - **حساب أو ميزانية أو فئة أو طلب لمستخدم آخر** ← `404 SYS-E004` (القاعدة 6)، ومنها اعتماد طلبك بفئة غيرك.

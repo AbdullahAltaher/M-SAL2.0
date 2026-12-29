@@ -13,6 +13,7 @@ import com.abdullah.msal2.banksms.BankSmsDtos.BankBalanceResponse;
 import com.abdullah.msal2.cycles.CycleData;
 import com.abdullah.msal2.cycles.Ledger;
 import com.abdullah.msal2.cycles.LedgerService;
+import com.abdullah.msal2.system.money.Money;
 
 /**
  * The app against the bank for one account (BANK-SMS.md B-24, {@link BalanceCheck}). The balance
@@ -85,11 +86,15 @@ public class BankBalances {
 	/**
 	 * After a change: returns the difference that is left, if any, and clears the balance once the
 	 * app matches the bank with no message of the account waiting for review. While one waits, the
-	 * balance stays: "تجاهل" on it makes a difference (B-24).
+	 * balance stays: "تجاهل" on it makes a difference (B-24). An accepted difference that is gone
+	 * is forgotten here, so it does not count against a later one.
 	 */
 	@Transactional
 	public Optional<BalanceCheck.Result> refresh(UUID userId, UUID accountId, LocalDate today) {
 		Optional<BalanceCheck.Result> result = check(userId, ledgers.load(userId, accountId), today);
+		if (result.isPresent() && result.get().settled()) {
+			links.saveOffset(userId, accountId, Money.ZERO, null);
+		}
 		if (result.isPresent() && result.get().matches()) {
 			if (pending.ofAccount(accountId).isEmpty()) {
 				links.clearBalance(userId, accountId);

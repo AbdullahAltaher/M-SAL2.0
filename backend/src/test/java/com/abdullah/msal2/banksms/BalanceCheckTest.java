@@ -116,6 +116,37 @@ class BalanceCheckTest {
 		assertThat(check(List.of(), List.of(), oldCycle).diff()).isEqualTo("3.21");
 	}
 
+	private static BalanceCheck.Result skipped(String offset, String bank) {
+		return check(List.of(), List.of(), new SmsLinks.Balance(new BigDecimal(bank), Instant.EPOCH, CYCLE.id(),
+				new BigDecimal(offset), CYCLE.id()));
+	}
+
+	@Test
+	void anAcceptedDifferenceCountsOnlyWhileTheBankHoldsIt() {
+		// the app holds 543.21; the bank held 100.00 more, and it was skipped
+		assertThat(skipped("-100.00", "643.21").diff()).isEqualTo("0.00");
+		assertThat(skipped("-100.00", "643.21").settled()).isFalse();
+		// all of it left: they match, and it is forgotten
+		assertThat(skipped("-100.00", "543.21").diff()).isEqualTo("0.00");
+		assertThat(skipped("-100.00", "543.21").offset()).isEqualTo("0.00");
+		assertThat(skipped("-100.00", "543.21").settled()).isTrue();
+		// with a fee of 3.00: only the fee, and the app's own figure
+		assertThat(skipped("-100.00", "540.21").diff()).isEqualTo("3.00");
+		assertThat(skipped("-100.00", "540.21").app()).isEqualTo("543.21");
+		assertThat(skipped("-100.00", "540.21").settled()).isFalse();
+		// part of it, or more on top of it
+		assertThat(skipped("-100.00", "583.21").diff()).isEqualTo("60.00");
+		assertThat(skipped("-100.00", "653.21").diff()).isEqualTo("-10.00");
+
+		// the other way: a fee of 12.00 skipped, then given back, or a deposit that has nothing to do with it
+		assertThat(skipped("12.00", "531.21").diff()).isEqualTo("0.00");
+		assertThat(skipped("12.00", "543.21").diff()).isEqualTo("0.00");
+		assertThat(skipped("12.00", "528.21").diff()).isEqualTo("3.00");
+		assertThat(skipped("12.00", "1031.21").diff()).isEqualTo("-500.00");
+		// nothing skipped: nothing to forget
+		assertThat(check(List.of(), List.of(), bank("543.21")).settled()).isFalse();
+	}
+
 	@Test
 	void onlyTheOpenCycleCounts() {
 		CycleData next = new CycleData(UUID.randomUUID(), LocalDate.parse("2026-11-10"), new BigDecimal("1000.00"), null);
