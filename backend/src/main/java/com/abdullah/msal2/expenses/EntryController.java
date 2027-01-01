@@ -1,8 +1,11 @@
 package com.abdullah.msal2.expenses;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+
+import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,10 +49,14 @@ public class EntryController {
 		this.clock = clock;
 	}
 
+	private LocalDate today(CurrentUser user) {
+		return Today.of(clock, user.timeZone());
+	}
+
 	@GetMapping("/accounts/{accountId}/home")
 	public HomeResponse home(CurrentUser user, @PathVariable UUID accountId,
 			@RequestParam(defaultValue = CycleKey.LATEST) String cycle) {
-		return service.home(user.id(), accountId, cycle, Today.of(clock, user.timeZone()));
+		return service.home(user.id(), accountId, cycle, today(user));
 	}
 
 	@GetMapping("/accounts/{accountId}/entries")
@@ -68,8 +75,9 @@ public class EntryController {
 
 	@PostMapping("/budgets/{budgetId}/entries")
 	@ResponseStatus(HttpStatus.CREATED)
-	public EntryResponse create(CurrentUser user, @PathVariable UUID budgetId, @RequestBody CreateEntryRequest request) {
-		return service.create(user.id(), budgetId, request);
+	public EntryResponse create(CurrentUser user, @PathVariable UUID budgetId,
+			@Valid @RequestBody CreateEntryRequest request) {
+		return service.createByHand(user.id(), budgetId, request, today(user));
 	}
 
 	@GetMapping("/entries/{entryId}")
@@ -79,30 +87,30 @@ public class EntryController {
 
 	@PatchMapping("/entries/{entryId}")
 	public EntryResponse update(CurrentUser user, @PathVariable UUID entryId, Patch<UpdateEntryRequest> patch) {
-		return service.update(user.id(), entryId, patch);
+		return service.update(user.id(), entryId, patch, today(user));
 	}
 
 	@DeleteMapping("/entries/{entryId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void delete(CurrentUser user, @PathVariable UUID entryId) {
-		service.delete(user.id(), entryId);
+		service.delete(user.id(), entryId, today(user));
 	}
 
 	@PostMapping("/entries/{entryId}/restore")
 	public EntryResponse restore(CurrentUser user, @PathVariable UUID entryId) {
-		return service.restore(user.id(), entryId);
+		return service.restore(user.id(), entryId, today(user));
 	}
 
 	@PostMapping("/entries/{entryId}/duplicate")
 	@ResponseStatus(HttpStatus.CREATED)
 	public EntryResponse duplicate(CurrentUser user, @PathVariable UUID entryId) {
-		return service.duplicate(user.id(), entryId, Today.of(clock, user.timeZone()));
+		return service.duplicate(user.id(), entryId, today(user));
 	}
 
 	@DeleteMapping("/entries/{entryId}/permanent")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void purge(CurrentUser user, @PathVariable UUID entryId) {
-		service.purge(user.id(), entryId);
+		service.purge(user.id(), entryId, today(user));
 	}
 
 	@GetMapping("/budgets/{budgetId}/entries/deleted")
@@ -117,12 +125,12 @@ public class EntryController {
 
 	@GetMapping("/budgets/{budgetId}/entries/suggestions")
 	public SuggestionsResponse suggestions(CurrentUser user, @PathVariable UUID budgetId, @RequestParam UUID categoryId) {
-		return new SuggestionsResponse(service.suggestions(user.id(), budgetId, categoryId));
+		return service.suggestions(user.id(), budgetId, categoryId);
 	}
 
 	/** The entry sheet's one-tap shortcuts and category order (R-ENT-14, R-ENT-15). */
 	@GetMapping("/budgets/{budgetId}/entries/quick")
 	public QuickResponse quick(CurrentUser user, @PathVariable UUID budgetId) {
-		return service.quick(user.id(), budgetId, Today.of(clock, user.timeZone()));
+		return service.quick(user.id(), budgetId, today(user));
 	}
 }

@@ -47,6 +47,10 @@ public class Entry extends VersionedEntity {
 	@Column(nullable = false)
 	private String name;
 
+	/** What it was for, under the description (D-60); empty when there is none */
+	@Column(nullable = false)
+	private String detail;
+
 	@Column(name = "entry_date", nullable = false)
 	private LocalDate entryDate;
 
@@ -60,7 +64,7 @@ public class Entry extends VersionedEntity {
 	}
 
 	public Entry(UUID userId, UUID budgetId, UUID accountId, UUID categoryId, EntryType type, BigDecimal amount,
-			String name, LocalDate entryDate) {
+			String name, String detail, LocalDate entryDate) {
 		this.id = UUID.randomUUID();
 		this.userId = userId;
 		this.budgetId = budgetId;
@@ -69,16 +73,17 @@ public class Entry extends VersionedEntity {
 		this.type = type;
 		this.amount = amount;
 		this.name = name;
+		this.detail = detail;
 		this.entryDate = entryDate;
 	}
 
 	/** A copy dated today, with a new id and creation time (R-ENT-07). */
 	public Entry copyFor(LocalDate today) {
-		return new Entry(userId, budgetId, accountId, categoryId, type, amount, name, today);
+		return new Entry(userId, budgetId, accountId, categoryId, type, amount, name, detail, today);
 	}
 
 	public EntryData toData() {
-		return new EntryData(id, type, amount, name, categoryId, entryDate, accountId, getCreatedAt(), deletedAt);
+		return new EntryData(id, type, amount, name, detail, categoryId, entryDate, accountId, getCreatedAt(), deletedAt);
 	}
 
 	public UUID getId() {
@@ -127,6 +132,14 @@ public class Entry extends VersionedEntity {
 
 	public String getName() {
 		return name;
+	}
+
+	public String getDetail() {
+		return detail;
+	}
+
+	public void setDetail(String detail) {
+		this.detail = detail;
 	}
 
 	public void setName(String name) {

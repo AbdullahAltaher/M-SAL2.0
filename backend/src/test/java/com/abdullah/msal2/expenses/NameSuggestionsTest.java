@@ -2,6 +2,7 @@ package com.abdullah.msal2.expenses;
 
 import static com.abdullah.msal2.Fixtures.createdAt;
 import static com.abdullah.msal2.Fixtures.deleted;
+import static com.abdullah.msal2.Fixtures.detailed;
 import static com.abdullah.msal2.Fixtures.exp;
 import static com.abdullah.msal2.Fixtures.id;
 import static com.abdullah.msal2.Fixtures.inCategory;
@@ -65,6 +66,20 @@ class NameSuggestionsTest {
 		// Deleted history does not count
 		assertThat(suggest(List.of(deleted(e("غدا", "2026-09-01", "cat_food"))), "cat_food", 4, FOOD_STARTERS))
 				.containsExactly("ريوق", "غدا", "عشا");
+	}
+
+	/** D-60: what was written before under each description, and only under it. */
+	@Test
+	void detailsFollowTheirDescription() {
+		List<EntryData> list = List.of(detailed(e("فواتير Apple", "2026-09-01", "cat_bills"), "Snap Plus"),
+				detailed(e("فواتير Apple", "2026-09-02", "cat_bills"), "Insta Plus"),
+				detailed(e("فواتير apple", "2026-10-02", "cat_bills"), " insta plus "),
+				deleted(detailed(e("فواتير Apple", "2026-10-03", "cat_bills"), "iCloud")),
+				e("كهرباء", "2026-10-04", "cat_bills"), detailed(e("فواتير Apple", "2026-10-05", "cat_fun"), "Games"));
+		assertThat(NameSuggestions.details(list, id("cat_bills"), 4))
+				.containsExactly(new NameSuggestions.Details("فواتير apple", List.of("insta plus", "Snap Plus")));
+		assertThat(NameSuggestions.details(list, id("cat_bills"), 1).getFirst().details()).containsExactly("insta plus");
+		assertThat(NameSuggestions.details(List.of(), id("cat_bills"), 4)).isEmpty();
 	}
 
 	@Test

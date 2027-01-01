@@ -19,6 +19,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  */
 public final class EntryDtos {
 
+	/** The longest detail (D-60) */
+	public static final int MAX_DETAIL = 100;
+
 	private EntryDtos() {
 	}
 
@@ -27,7 +30,7 @@ public final class EntryDtos {
 	 *                 screen can jump there
 	 */
 	@JsonInclude(JsonInclude.Include.NON_NULL)
-	public record EntryResponse(UUID id, EntryType type, BigDecimal amount, String name, UUID categoryId,
+	public record EntryResponse(UUID id, EntryType type, BigDecimal amount, String name, String detail, UUID categoryId,
 			LocalDate entryDate, UUID accountId, Instant createdAt, Instant updatedAt, Instant deletedAt, Integer version,
 			String cycleKey) {
 
@@ -36,18 +39,19 @@ public final class EntryDtos {
 		}
 
 		public static EntryResponse of(Entry e, String cycleKey) {
-			return new EntryResponse(e.getId(), e.getType(), e.getAmount(), e.getName(), e.getCategoryId(),
-					e.getEntryDate(), e.getAccountId(), e.getCreatedAt(), e.getUpdatedAt(), e.getDeletedAt(), e.getVersion(),
+			return new EntryResponse(e.getId(), e.getType(), e.getAmount(), e.getName(), e.getDetail(),
+					e.getCategoryId(), e.getEntryDate(), e.getAccountId(), e.getCreatedAt(), e.getUpdatedAt(), e.getDeletedAt(), e.getVersion(),
 					cycleKey);
 		}
 	}
 
-	public record CreateEntryRequest(String type, String amount, @Size(max = 200) String name, UUID categoryId,
-			String entryDate, UUID accountId) {
+	/** @param detail optional: what it was for, under the description (D-60) */
+	public record CreateEntryRequest(String type, String amount, @Size(max = 200) String name,
+			@Size(max = MAX_DETAIL) String detail, UUID categoryId, String entryDate, UUID accountId) {
 	}
 
-	public record UpdateEntryRequest(String type, String amount, @Size(max = 200) String name, UUID categoryId,
-			String entryDate, UUID accountId, @NotNull Integer version) {
+	public record UpdateEntryRequest(String type, String amount, @Size(max = 200) String name,
+			@Size(max = MAX_DETAIL) String detail, UUID categoryId, String entryDate, UUID accountId, @NotNull Integer version) {
 	}
 
 	public record AccountRef(UUID id, String name) {
@@ -71,10 +75,12 @@ public final class EntryDtos {
 	 *                     account card (BANK-SMS.md B-04); they are not entries (B-06)
 	 * @param pendingTotal the user's messages waiting for review in all budgets, the number on the
 	 *                     app icon (B-22)
+	 * @param skippedGone  a difference accepted with "تخطَّ" that seems to have left the bank, until the
+	 *                     user says if that is right, or null (B-26)
 	 */
 	public record HomeResponse(LocalDate today, AccountRef account, List<AccountRef> activeAccounts,
 			List<String> cycleKeys, Selected selected, List<EntryResponse> recent, int pendingCount,
-			int pendingTotal, BankBalanceResponse bankBalance) {
+			int pendingTotal, BankBalanceResponse bankBalance, BigDecimal skippedGone) {
 	}
 
 	public record DayResponse(LocalDate date, BigDecimal spent, BigDecimal extra, List<EntryResponse> entries) {
@@ -86,7 +92,8 @@ public final class EntryDtos {
 	public record PurgeResponse(int purged) {
 	}
 
-	public record SuggestionsResponse(List<String> suggestions) {
+	/** @param details what was written before under each description of the category (D-60) */
+	public record SuggestionsResponse(List<String> suggestions, List<NameSuggestions.Details> details) {
 	}
 
 	/** The entry sheet's one-tap shortcuts and category order (R-ENT-14, R-ENT-15). */

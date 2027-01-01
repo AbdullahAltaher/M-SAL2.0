@@ -95,7 +95,7 @@ public class PendingEntryService {
 		// The day it arrived, unless the user picked another (B-21); checked as any entry date
 		String date = request.entryDate() != null ? request.entryDate() : p.entryDate().toString();
 		EntryResponse entry = entries.create(userId, p.budgetId(), new CreateEntryRequest("EXPENSE",
-				p.amount().toPlainString(), request.name(), category.getId(), date, p.accountId()));
+				p.amount().toPlainString(), request.name(), request.detail(), category.getId(), date, p.accountId()));
 		if (Boolean.TRUE.equals(request.remember())) {
 			// The whole cleaned name, not its first word: "AL SARAB CAFETERIA" starts with "AL" (4.4)
 			String word = MerchantClassifier.clean(p.merchant());
@@ -118,7 +118,7 @@ public class PendingEntryService {
 		PendingEntries.Row p = owned(userId, id);
 		pending.delete(p.id());
 		audit.record(userId, AuditAction.PURGE, "pending_entry", p.id(), p.withoutText(), null);
-		balances.refresh(userId, p.accountId(), today);
+		balances.bankMoved(userId, p.accountId(), today, p.inBankBalance() ? p.amount() : null);
 	}
 
 	private PendingEntries.Row owned(UUID userId, UUID id) {

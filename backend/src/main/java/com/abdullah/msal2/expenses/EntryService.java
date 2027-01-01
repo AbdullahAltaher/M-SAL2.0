@@ -38,6 +38,7 @@ import com.abdullah.msal2.expenses.EntryDtos.EntryResponse;
 import com.abdullah.msal2.expenses.EntryDtos.HomeResponse;
 import com.abdullah.msal2.expenses.EntryDtos.QuickResponse;
 import com.abdullah.msal2.expenses.EntryDtos.Selected;
+import com.abdullah.msal2.expenses.EntryDtos.SuggestionsResponse;
 import com.abdullah.msal2.expenses.EntryDtos.UpdateEntryRequest;
 import com.abdullah.msal2.system.audit.AuditAction;
 import com.abdullah.msal2.system.audit.AuditService;
@@ -107,10 +108,11 @@ public class EntryService {
 				.toList();
 		List<AccountRef> active = accounts.findByBudgetIdOrderBySortOrderAscCreatedAtAsc(ledger.account().getBudgetId())
 				.stream().filter(a -> !a.isArchived()).map(a -> new AccountRef(a.getId(), a.getName())).toList();
+		BankBalances.Shown shown = bankBalances.shown(userId, ledger, today);
 		return new HomeResponse(today, new AccountRef(accountId, ledger.account().getName()), active,
 				CycleKey.all(ledger.cycles(), ledger.entries()), selection, recent,
 				pending.count(ledger.account().getBudgetId()), pending.countOfUser(userId),
-				bankBalances.shown(userId, ledger, today));
+				shown.balance(), shown.skippedGone());
 	}
 
 	/** The entries of a cycle grouped by day, filtered by text and category (R-ENT-10, R-ENT-11). */
@@ -147,9 +149,9 @@ public class EntryService {
 				.map(EntryResponse::of).toList();
 	}
 
-	/** Up to 4 descriptions for a category (R-ENT-12). */
+	/** Up to 4 descriptions for a category (R-ENT-12), and the details written under each (D-60). */
 	@Transactional(readOnly = true)
-	public List<String> suggestions(UUID userId, UUID budgetId, UUID categoryId) {
+	public SuggestionsResponse suggestions(UUID userId, UUID budgetId, UUID categoryId) {
 		budgets.owned(userId, budgetId);
 		Category category = categories.owned(userId, categoryId);
 		if (!category.getBudgetId().equals(budgetId)) {
@@ -157,8 +159,8 @@ public class EntryService {
 		}
 		List<EntryData> history = entries.findByBudgetIdAndCategoryIdAndDeletedAtIsNull(budgetId, categoryId).stream()
 				.map(Entry::toData).toList();
-		return NameSuggestions.suggest(history, categoryId, NameSuggestions.DEFAULT_LIMIT,
-				categories.starterSuggestions(category));
+		return new SuggestionsResponse(NameSuggestions.suggest(history, categoryId, NameSuggestions.DEFAULT_LIMIT,
+				categories.starterSuggestions(category)), NameSuggestions.details(history, categoryId, NameSuggestions.DEFAULT_LIMIT));
 	}
 
 	/** The entry sheet's shortcuts and category order (R-ENT-14, R-ENT-15). */
@@ -175,6 +177,14 @@ public class EntryService {
 
 	// ── Changing ────────────────────────────────────────────────
 
+	/** An entry written in the app, unlike one made from a bank message or its difference (B-26). */
+	@Transactional
+	public EntryResponse createByHand(UUID userId, UUID budgetId, CreateEntryRequest request, LocalDate today) {
+		EntryResponse made = create(userId, budgetId, request);
+		bankBalances.changedByHand(userId, made.accountId(), today);
+		return made;
+	}
+
 	/** Checked in the order of R-ENT-02: amount, category, description, date, account. */
 	@Transactional
 	public EntryResponse create(UUID userId, UUID budgetId, CreateEntryRequest request) {
@@ -186,13 +196,15 @@ public class EntryService {
 		LocalDate date = Inputs.date(request.entryDate(), ErrorCode.SRV_001_E004);
 		UUID accountId = account(userId, budgetId, request.accountId());
 
-		Entry entry = entries.saveAndFlush(new Entry(userId, budget.getId(), accountId, categoryId, type, amount, name, date));
+		Entry entry = entries.saveAndFlush(new Entry(userId, budget.getId(), accountId, categoryId, type, amount, name,
+				EntryRules.cleanName(request.detail()), date));
 		return EntryResponse.of(entry, cycleKeyOf(entry));
 	}
 
 	@Transactional
-	public EntryResponse update(UUID userId, UUID entryId, Patch<UpdateEntryRequest> patch) {
+	public EntryResponse update(UUID userId, UUID entryId, Patch<UpdateEntryRequest> patch, LocalDate today) {
 		Entry entry = owned(userId, entryId);
+		UUID accountBefore = entry.getAccountId();
 		if (entry.isDeleted()) {
 			throw new ApiException(ErrorCode.SYS_E004);
 		}
@@ -211,6 +223,9 @@ public class EntryService {
 		if (patch.has("name")) {
 			entry.setName(name(request.name()));
 		}
+		if (patch.has("detail")) {
+			entry.setDetail(EntryRules.cleanName(request.detail()));
+		}
 		if (patch.has("entryDate")) {
 			entry.setEntryDate(Inputs.date(request.entryDate(), ErrorCode.SRV_001_E004));
 		}
@@ -218,22 +233,27 @@ public class EntryService {
 			entry.setAccountId(account(userId, budgetId, request.accountId()));
 		}
 		Entry saved = entries.saveAndFlush(entry);
+		bankBalances.changedByHand(userId, accountBefore, today);
+		if (!saved.getAccountId().equals(accountBefore)) {
+			bankBalances.changedByHand(userId, saved.getAccountId(), today);
+		}
 		return EntryResponse.of(saved, cycleKeyOf(saved));
 	}
 
 	/** A soft delete, undone with restore (R-ENT-09). */
 	@Transactional
-	public void delete(UUID userId, UUID entryId) {
+	public void delete(UUID userId, UUID entryId, LocalDate today) {
 		Entry entry = owned(userId, entryId);
 		if (!entry.isDeleted()) {
 			entry.softDelete(Instant.now(clock));
 			entries.saveAndFlush(entry);
 			audit.record(userId, AuditAction.DELETE, "entry", entryId, null, null);
+			bankBalances.changedByHand(userId, entry.getAccountId(), today);
 		}
 	}
 
 	@Transactional
-	public EntryResponse restore(UUID userId, UUID entryId) {
+	public EntryResponse restore(UUID userId, UUID entryId, LocalDate today) {
 		Entry entry = owned(userId, entryId);
 		if (!entry.isDeleted()) {
 			throw new ApiException(ErrorCode.SRV_001_E006);
@@ -241,6 +261,7 @@ public class EntryService {
 		entry.restore();
 		Entry saved = entries.saveAndFlush(entry);
 		audit.record(userId, AuditAction.RESTORE, "entry", entryId, null, null);
+		bankBalances.changedByHand(userId, saved.getAccountId(), today);
 		return EntryResponse.of(saved, cycleKeyOf(saved));
 	}
 
@@ -252,17 +273,19 @@ public class EntryService {
 			throw new ApiException(ErrorCode.SYS_E004);
 		}
 		Entry copy = entries.saveAndFlush(entry.copyFor(today));
+		bankBalances.changedByHand(userId, copy.getAccountId(), today);
 		return EntryResponse.of(copy, cycleKeyOf(copy));
 	}
 
 	/** A hard delete, kept in {@code audit_log} (R-ENT-07 undo, R-ENT-09 trash). */
 	@Transactional
-	public void purge(UUID userId, UUID entryId) {
+	public void purge(UUID userId, UUID entryId, LocalDate today) {
 		Entry entry = owned(userId, entryId);
 		EntryResponse before = EntryResponse.of(entry);
 		entries.delete(entry);
 		entries.flush();
 		audit.record(userId, AuditAction.PURGE, "entry", entryId, before, null);
+		bankBalances.changedByHand(userId, before.accountId(), today);
 	}
 
 	/** Empties the trash of a budget (R-ENT-09). */

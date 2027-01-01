@@ -1,6 +1,7 @@
 package com.abdullah.msal2.banksms;
 
 import static com.abdullah.msal2.banksms.FakeSms.debit;
+import static com.abdullah.msal2.banksms.FakeSms.requestLine;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -115,9 +116,9 @@ class BankSmsApiTest extends IntegrationTest {
 
 		ingest(token, debit("12.00", "BLUE FALCON CAFE")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("PENDING"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · قهوة وكافيهات"));
+				.andExpect(jsonPath("$.message").value(requestLine("12.00", "BLUE FALCON CAFE", "قهوة وكافيهات")));
 		ingest(token, debit("1,250.00", "DESERT FURNITURE")).andExpect(status().isOk())
-				.andExpect(jsonPath("$.message").value("طلب جديد: 1,250.00 د.إ · اختر الفئة"));
+				.andExpect(jsonPath("$.message").value(requestLine("1,250.00", "DESERT FURNITURE", "اختر الفئة")));
 
 		JsonNode list = pending(user);
 		assertThat(list).hasSize(2);
@@ -158,7 +159,7 @@ class BankSmsApiTest extends IntegrationTest {
 		verify(webPush, times(2)).send(eq(apple), eq(key), eq(auth), payloads.capture());
 		JsonNode first = jsonMapper.readTree(payloads.getAllValues().get(0)).get("notification");
 		JsonNode second = jsonMapper.readTree(payloads.getAllValues().get(1)).get("notification");
-		assertThat(first.get("body").asString()).isEqualTo("طلب جديد: 12.00 د.إ · اختر الفئة");
+		assertThat(first.get("body").asString()).isEqualTo(requestLine("12.00", "BLUE FALCON CAFE", "اختر الفئة"));
 		assertThat(first.get("tag").asString()).isEqualTo("bank-sms");
 		assertThat(first.get("data").get("badge").asInt()).isEqualTo(1);
 		assertThat(first.get("data").get("onActionClick").get("default").get("url").asString())
@@ -228,7 +229,7 @@ class BankSmsApiTest extends IntegrationTest {
 		// with the app's sign-in, no shortcut token (B-23)
 		send(user, post("/api/v1/sms/paste"), Map.of("text", text)).andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("PENDING"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 14.75 د.إ · بقالة"));
+				.andExpect(jsonPath("$.message").value(requestLine("14.75", "FESCO SUPERMARKET LLC", "بقالة")));
 		JsonNode card = byMerchant(pending(user), "FESCO SUPERMARKET LLC");
 		assertThat(card.get("categoryId").asString()).isEqualTo(categoryOf(user, "cat_grocery"));
 		assertThat(card.get("entryDate").asString()).isEqualTo("2026-11-11");
@@ -444,6 +445,17 @@ class BankSmsApiTest extends IntegrationTest {
 		assertThat(getJson(user, "/api/v1/accounts/" + accountOf(user) + "/entries").get("days")).isEmpty();
 	}
 
+	/** D-60: bills from one place are told apart as they are approved. */
+	@Test
+	void aDetailCanBeWrittenWhenApproving() throws Exception {
+		TestUser user = signUp("sara");
+		ingest(ready(user), FakeSms.debit("15.00", "BLUE FALCON BILLS"));
+		String id = pending(user).get(0).get("id").asString();
+		send(user, post("/api/v1/pending-entries/" + id + "/approve"), Map.of("categoryId", categoryOf(user, "cat_food"),
+				"name", "فواتير", "detail", "Insta Plus")).andExpect(status().isCreated())
+				.andExpect(jsonPath("$.detail").value("Insta Plus"));
+	}
+
 	@Test
 	void anotherDayCanBePickedWhenApproving() throws Exception {
 		// Paid after midnight, counted on the day before (B-21)
@@ -511,7 +523,7 @@ class BankSmsApiTest extends IntegrationTest {
 
 		// 3.00 of fees left with no message, then 12.00 with one: the bank holds 2985.00, the app 2988.00
 		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2985.00"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة\nالبنك أقل من التطبيق بـ 3.00 د.إ"));
+				.andExpect(jsonPath("$.message").value(requestLine("12.00", "BLUE FALCON CAFE", "اختر الفئة") + "\nالبنك أقل من التطبيق بـ 3.00 د.إ"));
 		JsonNode balance = bankBalance(user);
 		assertThat(balance.get("bank").asString()).isEqualTo("2985.00");
 		assertThat(balance.get("app").asString()).isEqualTo("2988.00");
@@ -523,7 +535,7 @@ class BankSmsApiTest extends IntegrationTest {
 		assertThat(bankBalance(user).get("diff").asString()).isEqualTo("3.00");
 
 		String fees = categoryOf(user, "cat_food");
-		settle(user, "3.00", List.of(line("1.00", fees, "رسوم", "2026-11-11"))).andExpect(status().isBadRequest())
+		settle(user, "3.00", List.of(line("3.01", fees, "رسوم", "2026-11-11"))).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("SRV-011-E006"));
 		settle(user, "2.00", List.of(line("2.00", fees, "رسوم", "2026-11-11"))).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("SRV-011-E005"));
@@ -553,6 +565,33 @@ class BankSmsApiTest extends IntegrationTest {
 				.andExpect(jsonPath("$.code").value("SRV-011-E005"));
 	}
 
+	/** B-25: what is known is recorded now, and the rest stays a difference until it is known too. */
+	@Test
+	void partOfADifferenceIsRecordedAndTheRestStays() throws Exception {
+		TestUser user = signUp("sara");
+		addCycle(user);
+		String token = ready(user);
+		String food = categoryOf(user, "cat_food");
+		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2969.50"));
+		approve(user, pending(user).get(0).get("id").asString(), food, "غداء", false).andExpect(status().isCreated());
+		assertThat(bankBalance(user).get("diff").asString()).isEqualTo("18.50");
+
+		JsonNode settled = json(settle(user, "18.50", List.of(line("10.00", food, "عشاء", "2026-11-11"),
+				line("5.50", food, "رسوم", "2026-11-10"))).andExpect(status().isCreated()));
+		assertThat(settled.get("entries")).hasSize(2);
+		assertThat(settled.get("balance").get("diff").asString()).isEqualTo("3.00");
+		assertThat(bankBalance(user).get("diff").asString()).isEqualTo("3.00");
+		assertThat(keptBalance(user)).isEqualTo("2969.50");
+
+		// The same save again is refused: the difference is not 18.50 any more
+		settle(user, "18.50", List.of(line("3.00", food, "رسوم", "2026-11-11"))).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SRV-011-E005"));
+
+		settle(user, "3.00", List.of(line("3.00", food, "رسوم", "2026-11-11"))).andExpect(status().isCreated());
+		assertThat(absent(bankBalance(user))).isTrue();
+		assertThat(keptBalance(user)).isNull();
+	}
+
 	@Test
 	void aMatchingMessageAddsNoLineAndItsBalanceGoesOnceReviewed() throws Exception {
 		TestUser user = signUp("sara");
@@ -560,7 +599,7 @@ class BankSmsApiTest extends IntegrationTest {
 		String token = ready(user);
 
 		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2988.00"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة"));
+				.andExpect(jsonPath("$.message").value(requestLine("12.00", "BLUE FALCON CAFE", "اختر الفئة")));
 		assertThat(absent(bankBalance(user))).isTrue();
 		// kept while the message waits, for "تجاهل"
 		assertThat(keptBalance(user)).isEqualTo("2988.00");
@@ -591,7 +630,7 @@ class BankSmsApiTest extends IntegrationTest {
 
 		// a refund of 2.00 with no message
 		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "2990.00"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة\nالبنك أكثر من التطبيق بـ 2.00 د.إ"));
+				.andExpect(jsonPath("$.message").value(requestLine("12.00", "BLUE FALCON CAFE", "اختر الفئة") + "\nالبنك أكثر من التطبيق بـ 2.00 د.إ"));
 		assertThat(bankBalance(user).get("diff").asString()).isEqualTo("-2.00");
 
 		JsonNode settled = json(settle(user, "-2.00", List.of(line("2.00", categoryOf(user, "cat_food"), "استرجاع",
@@ -613,11 +652,11 @@ class BankSmsApiTest extends IntegrationTest {
 
 		// The bank still holds 3.00 less: the next message does not bring the difference back
 		ingest(token, FakeSms.debitLeaving("5.00", "SAND KIOSK", "2980.00"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 5.00 د.إ · اختر الفئة"));
+				.andExpect(jsonPath("$.message").value(requestLine("5.00", "SAND KIOSK", "اختر الفئة")));
 		assertThat(absent(bankBalance(user))).isTrue();
 		// but a new one does
 		ingest(token, FakeSms.debitLeaving("1.00", "PALM GROCERY", "2978.00"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 1.00 د.إ · اختر الفئة\nالبنك أقل من التطبيق بـ 1.00 د.إ"));
+				.andExpect(jsonPath("$.message").value(requestLine("1.00", "PALM GROCERY", "اختر الفئة") + "\nالبنك أقل من التطبيق بـ 1.00 د.إ"));
 	}
 
 	@Test
@@ -625,7 +664,7 @@ class BankSmsApiTest extends IntegrationTest {
 		TestUser user = signUp("sara");
 		String token = ready(user);
 		ingest(token, FakeSms.debitLeaving("12.00", "BLUE FALCON CAFE", "1.00"))
-				.andExpect(jsonPath("$.message").value("طلب جديد: 12.00 د.إ · اختر الفئة"));
+				.andExpect(jsonPath("$.message").value(requestLine("12.00", "BLUE FALCON CAFE", "اختر الفئة")));
 		assertThat(absent(bankBalance(user))).isTrue();
 	}
 
@@ -689,9 +728,9 @@ class BankSmsApiTest extends IntegrationTest {
 				.andExpect(status().isOk());
 
 		ingest(token, debit("30.00", "FASTBITE DELIVERY")).andExpect(jsonPath("$.message").value(
-				"طلب جديد: 30.00 د.إ · اختر الفئة"));
+				requestLine("30.00", "FASTBITE DELIVERY", "اختر الفئة")));
 		ingest(token, debit("45.00", "STAR CINEMA")).andExpect(jsonPath("$.message").value(
-				"طلب جديد: 45.00 د.إ · اختر الفئة"));
+				requestLine("45.00", "STAR CINEMA", "اختر الفئة")));
 		JsonNode list = pending(user);
 		JsonNode cinema = byMerchant(list, "STAR CINEMA");
 		JsonNode fastbite = byMerchant(list, "FASTBITE DELIVERY");

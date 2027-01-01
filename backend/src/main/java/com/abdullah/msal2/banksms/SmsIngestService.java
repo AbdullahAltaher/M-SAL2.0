@@ -26,8 +26,9 @@ import com.abdullah.msal2.system.time.Today;
 
 /**
  * A message from the shortcut becomes an entry waiting for review, never an entry (B-01,
- * BANK-SMS.md 4.3). The answer is a short Arabic line the shortcut shows as a notification (B-08),
- * with a second line when the bank's balance in the message does not match the app (B-24).
+ * BANK-SMS.md 4.3). The answer is a short Arabic text the shortcut shows as a notification (B-08):
+ * the amount, then the place and the category (B-27), then a line when the bank's balance in the
+ * message does not match the app (B-24).
  */
 @Service
 public class SmsIngestService {
@@ -88,13 +89,21 @@ public class SmsIngestService {
 		}
 		audit.record(user.id(), AuditAction.CREATE, "pending_entry", row.id(), null, row.withoutText());
 		String category = suggestion.category().map(c -> c.getName()).orElse(PICK_CATEGORY);
-		String message = "طلب جديد: " + amount(debit.amount()) + " د.إ · " + category;
+		String message = requestLine(debit.amount(), debit.merchant(), category);
 
 		// The balance after this debit, against the app (B-24)
 		balances.keep(user.id(), arrival);
-		Optional<BigDecimal> diff = balances.refresh(user.id(), account.get().getId(), today)
+		Optional<BigDecimal> diff = balances.bankMoved(user.id(), account.get().getId(), today, null)
 				.map(BalanceCheck.Result::diff);
 		return new IngestResponse(IngestStatus.PENDING, diff.map(d -> message + "\n" + diffLine(d)).orElse(message));
+	}
+
+	/**
+	 * "طلب جديد: 12.00 د.إ", then where it was paid and the category (B-27). The place is in Latin
+	 * letters, so it is isolated: a name that ends with a bracket or a number keeps its order.
+	 */
+	static String requestLine(BigDecimal amount, String merchant, String category) {
+		return "طلب جديد: " + amount(amount) + " د.إ\nمن \u2066" + merchant + "\u2069 · " + category;
 	}
 
 	/** "البنك أقل من التطبيق بـ 12.00 د.إ", or "أكثر" when the bank holds more (B-24). */

@@ -13,6 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.abdullah.msal2.banksms.BankBalances;
 import com.abdullah.msal2.cycles.CycleDtos.CreateCycleRequest;
 import com.abdullah.msal2.cycles.CycleDtos.CycleResponse;
 import com.abdullah.msal2.cycles.CycleDtos.CyclesResponse;
@@ -36,11 +37,14 @@ public class CycleService {
 	private final SalaryCycleRepository cycles;
 	private final LedgerService ledgers;
 	private final AuditService audit;
+	private final BankBalances bankBalances;
 
-	public CycleService(SalaryCycleRepository cycles, LedgerService ledgers, AuditService audit) {
+	public CycleService(SalaryCycleRepository cycles, LedgerService ledgers, AuditService audit,
+			BankBalances bankBalances) {
 		this.cycles = cycles;
 		this.ledgers = ledgers;
 		this.audit = audit;
+		this.bankBalances = bankBalances;
 	}
 
 	@Transactional(readOnly = true)
@@ -77,7 +81,7 @@ public class CycleService {
 
 	/** Changes the date, allowance or next salary date ({@code null} clears it, R-CYC-07). */
 	@Transactional
-	public CycleResponse update(UUID userId, UUID cycleId, Patch<UpdateCycleRequest> patch) {
+	public CycleResponse update(UUID userId, UUID cycleId, Patch<UpdateCycleRequest> patch, LocalDate today) {
 		SalaryCycle cycle = owned(userId, cycleId);
 		UpdateCycleRequest request = patch.value();
 		Versions.check(cycle, request.version());
@@ -102,6 +106,7 @@ public class CycleService {
 		}
 		SalaryCycle saved = save(cycle);
 		audit.record(userId, AuditAction.UPDATE, "salary_cycle", cycleId, before, snapshot(saved));
+		bankBalances.changedByHand(userId, saved.getAccountId(), today);
 		return toResponse(withCycle(ledger.cycles(), saved), saved);
 	}
 

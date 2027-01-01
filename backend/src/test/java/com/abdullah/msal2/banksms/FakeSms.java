@@ -35,6 +35,11 @@ public final class FakeSms {
 		return debit(amount, SUFFIX, merchant, "Du bai");
 	}
 
+	/** The notification of a new request, as the user reads it (B-27). */
+	public static String requestLine(String amount, String merchant, String category) {
+		return "طلب جديد: " + amount + " د.إ\nمن \u2066" + merchant + "\u2069 · " + category;
+	}
+
 	/** A message that is not a debit (B-20). */
 	public static String deposit(String amount) {
 		return "Dear Customer, AED " + amount + " has been credited to your a/c *" + SUFFIX

@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import com.abdullah.msal2.banksms.BalanceCheck.SkipState;
 import com.abdullah.msal2.cycles.CycleData;
 import com.abdullah.msal2.expenses.EntryData;
 import com.abdullah.msal2.expenses.EntryType;
@@ -28,16 +29,16 @@ class BalanceCheckTest {
 
 	private static SmsLinks.Balance bank(String balance) {
 		return new SmsLinks.Balance(new BigDecimal(balance), Instant.parse("2026-11-11T08:00:00Z"), CYCLE.id(),
-				BigDecimal.ZERO, null);
+				BigDecimal.ZERO, null, SkipState.AUTO);
 	}
 
 	private static EntryData expense(String amount, String date) {
-		return new EntryData(UUID.randomUUID(), EntryType.EXPENSE, new BigDecimal(amount), "x", null,
+		return new EntryData(UUID.randomUUID(), EntryType.EXPENSE, new BigDecimal(amount), "x", "", null,
 				LocalDate.parse(date), ACCOUNT, Instant.EPOCH, null);
 	}
 
 	private static EntryData income(String amount, String date) {
-		return new EntryData(UUID.randomUUID(), EntryType.INCOME, new BigDecimal(amount), "x", null,
+		return new EntryData(UUID.randomUUID(), EntryType.INCOME, new BigDecimal(amount), "x", "", null,
 				LocalDate.parse(date), ACCOUNT, Instant.EPOCH, null);
 	}
 
@@ -105,53 +106,116 @@ class BalanceCheckTest {
 	@Test
 	void theAcceptedDifferenceCountsOnlyInItsCycle() {
 		SmsLinks.Balance skipped = new SmsLinks.Balance(new BigDecimal("540.00"), Instant.EPOCH, CYCLE.id(),
-				new BigDecimal("3.21"), CYCLE.id());
+				new BigDecimal("3.21"), CYCLE.id(), SkipState.AUTO);
 		BalanceCheck.Result r = check(List.of(), List.of(), skipped);
 		assertThat(r.matches()).isTrue();
 		assertThat(r.offset()).isEqualTo("3.21");
 		assertThat(r.cycleId()).isEqualTo(CYCLE.id());
 
 		SmsLinks.Balance oldCycle = new SmsLinks.Balance(new BigDecimal("540.00"), Instant.EPOCH, CYCLE.id(),
-				new BigDecimal("3.21"), UUID.randomUUID());
+				new BigDecimal("3.21"), UUID.randomUUID(), SkipState.AUTO);
 		assertThat(check(List.of(), List.of(), oldCycle).diff()).isEqualTo("3.21");
 	}
 
-	private static BalanceCheck.Result skipped(String offset, String bank) {
+	// ── An accepted difference that goes away by itself (B-26) ───
+
+	/** The app holds 543.21; {@code accepted} was skipped, in this state, and the bank holds {@code bank}. */
+	private static BalanceCheck.Result skipped(String accepted, String bank, SkipState state) {
 		return check(List.of(), List.of(), new SmsLinks.Balance(new BigDecimal(bank), Instant.EPOCH, CYCLE.id(),
-				new BigDecimal(offset), CYCLE.id()));
+				new BigDecimal(accepted), CYCLE.id(), state));
+	}
+
+	/** The same once a message came. */
+	private static BalanceCheck.Result afterAMessage(String accepted, String bank) {
+		BalanceCheck.Result r = skipped(accepted, bank, SkipState.AUTO);
+		return r.in(BalanceCheck.next(r, true, null));
 	}
 
 	@Test
-	void anAcceptedDifferenceCountsOnlyWhileTheBankHoldsIt() {
-		// the app holds 543.21; the bank held 100.00 more, and it was skipped
-		assertThat(skipped("-100.00", "643.21").diff()).isEqualTo("0.00");
-		assertThat(skipped("-100.00", "643.21").settled()).isFalse();
-		// all of it left: they match, and it is forgotten
-		assertThat(skipped("-100.00", "543.21").diff()).isEqualTo("0.00");
-		assertThat(skipped("-100.00", "543.21").offset()).isEqualTo("0.00");
-		assertThat(skipped("-100.00", "543.21").settled()).isTrue();
-		// with a fee of 3.00: only the fee, and the app's own figure
-		assertThat(skipped("-100.00", "540.21").diff()).isEqualTo("3.00");
-		assertThat(skipped("-100.00", "540.21").app()).isEqualTo("543.21");
-		assertThat(skipped("-100.00", "540.21").settled()).isFalse();
-		// part of it, or more on top of it
-		assertThat(skipped("-100.00", "583.21").diff()).isEqualTo("60.00");
-		assertThat(skipped("-100.00", "653.21").diff()).isEqualTo("-10.00");
+	void anAcceptedDifferenceIsGoneWhenWhatIsLeftIsSmall() {
+		// the bank held 100.00 more, and it was skipped; it is there
+		assertThat(afterAMessage("-100.00", "643.21").state()).isEqualTo(SkipState.AUTO);
+		assertThat(afterAMessage("-100.00", "643.21").diff()).isEqualTo("0.00");
+		// all of it left
+		assertThat(afterAMessage("-100.00", "543.21").state()).isEqualTo(SkipState.GONE);
+		assertThat(afterAMessage("-100.00", "543.21").diff()).isEqualTo("0.00");
+		assertThat(afterAMessage("-100.00", "543.21").offset()).isEqualTo("0.00");
+		// with a fee of 3.00, or with 3.00 given back: only that, and the app's own figure
+		assertThat(afterAMessage("-100.00", "540.21").diff()).isEqualTo("3.00");
+		assertThat(afterAMessage("-100.00", "540.21").app()).isEqualTo("543.21");
+		assertThat(afterAMessage("-100.00", "546.21").diff()).isEqualTo("-3.00");
+		// a fee of 12.00 skipped, then given back
+		assertThat(afterAMessage("12.00", "531.21").diff()).isEqualTo("0.00");
+		assertThat(afterAMessage("12.00", "531.21").state()).isEqualTo(SkipState.AUTO);
+		assertThat(afterAMessage("12.00", "543.21").state()).isEqualTo(SkipState.GONE);
+	}
 
-		// the other way: a fee of 12.00 skipped, then given back, or a deposit that has nothing to do with it
-		assertThat(skipped("12.00", "531.21").diff()).isEqualTo("0.00");
-		assertThat(skipped("12.00", "543.21").diff()).isEqualTo("0.00");
-		assertThat(skipped("12.00", "528.21").diff()).isEqualTo("3.00");
-		assertThat(skipped("12.00", "1031.21").diff()).isEqualTo("-500.00");
-		// nothing skipped: nothing to forget
-		assertThat(check(List.of(), List.of(), bank("543.21")).settled()).isFalse();
+	@Test
+	void aTenthIsSmallAndAnythingMoreShowsWhole() {
+		// 110.00 out after 100.00 was skipped: a tenth is left. 110.01, or 89.99: nobody can tell
+		assertThat(afterAMessage("-100.00", "533.21").diff()).isEqualTo("10.00");
+		assertThat(afterAMessage("-100.00", "533.20").diff()).isEqualTo("110.01");
+		assertThat(afterAMessage("-100.00", "553.21").diff()).isEqualTo("-10.00");
+		assertThat(afterAMessage("-100.00", "553.22").diff()).isEqualTo("89.99");
+		// the whole amount, with no step at twice the skipped one
+		assertThat(afterAMessage("-100.00", "444.21").diff()).isEqualTo("199.00");
+		assertThat(afterAMessage("-100.00", "443.21").diff()).isEqualTo("200.00");
+		assertThat(afterAMessage("-100.00", "653.21").diff()).isEqualTo("-10.00");
+		// an income of 20.00 after a fee of 12.00 was skipped is 20.00, not 8.00
+		assertThat(afterAMessage("12.00", "551.21").diff()).isEqualTo("-20.00");
+		assertThat(afterAMessage("12.00", "1031.21").diff()).isEqualTo("-500.00");
+	}
+
+	@Test
+	void recordingByHandNeverDecidesBySmall() {
+		// 196.79 out after 100.00 was skipped; what is recorded moves only the app
+		BalanceCheck.Result r = skipped("-100.00", "540.21", SkipState.AUTO);
+		assertThat(BalanceCheck.next(r, false, null)).isEqualTo(SkipState.AUTO);
+		assertThat(r.diff()).isEqualTo("103.00");
+		// but two equal figures are no difference, whoever made them equal
+		BalanceCheck.Result equal = skipped("-100.00", "543.21", SkipState.AUTO);
+		assertThat(equal.matches()).isTrue();
+		assertThat(BalanceCheck.next(equal, false, null)).isEqualTo(SkipState.GONE);
+	}
+
+	@Test
+	void theDecisionIsKeptUntilTheFiguresSayItIsThere() {
+		// gone, then 45.00 more in the bank: 45.00, and not 55.00 the other way
+		BalanceCheck.Result gone = skipped("-100.00", "588.21", SkipState.GONE);
+		assertThat(gone.diff()).isEqualTo("-45.00");
+		assertThat(BalanceCheck.next(gone, true, null)).isEqualTo(SkipState.GONE);
+		// apart by exactly the skipped amount again: it was there all along
+		BalanceCheck.Result back = skipped("-100.00", "643.21", SkipState.GONE);
+		assertThat(back.matches()).isTrue();
+		assertThat(BalanceCheck.next(back, false, null)).isEqualTo(SkipState.AUTO);
+	}
+
+	@Test
+	void theUsersWordIsAboveEqualFigures() {
+		BalanceCheck.Result held = skipped("-100.00", "543.21", SkipState.HELD);
+		assertThat(held.diff()).isEqualTo("100.00");
+		assertThat(BalanceCheck.next(held, true, new BigDecimal("100.00"))).isEqualTo(SkipState.HELD);
+		assertThat(BalanceCheck.next(skipped("-100.00", "643.21", SkipState.HELD), true, null)).isEqualTo(SkipState.AUTO);
+	}
+
+	@Test
+	void anIgnoredMessageOfAboutTheAmountTookItOut() {
+		// 300.00 missing in all, one message of 101.00 ignored
+		BalanceCheck.Result r = skipped("-100.00", "342.21", SkipState.AUTO);
+		assertThat(BalanceCheck.next(r, true, new BigDecimal("101.00"))).isEqualTo(SkipState.GONE);
+		assertThat(BalanceCheck.next(r, true, new BigDecimal("111.00"))).isEqualTo(SkipState.AUTO);
+		// a debit cannot give a skipped fee back
+		assertThat(BalanceCheck.next(skipped("12.00", "500.00", SkipState.AUTO), true, new BigDecimal("12.00")))
+				.isEqualTo(SkipState.AUTO);
+		// nothing skipped: nothing to decide
+		assertThat(BalanceCheck.next(check(List.of(), List.of(), bank("543.21")), true, null)).isEqualTo(SkipState.AUTO);
 	}
 
 	@Test
 	void onlyTheOpenCycleCounts() {
 		CycleData next = new CycleData(UUID.randomUUID(), LocalDate.parse("2026-11-10"), new BigDecimal("1000.00"), null);
 		SmsLinks.Balance inNext = new SmsLinks.Balance(new BigDecimal("1000.00"), Instant.EPOCH, next.id(), BigDecimal.ZERO,
-				null);
+				null, SkipState.AUTO);
 		// an expense of the old cycle is not in the new one's allowance
 		Optional<BalanceCheck.Result> r = BalanceCheck.of(List.of(CYCLE, next), List.of(expense("50.00", "2026-11-05")),
 				List.of(), inNext, TODAY);
@@ -163,7 +227,7 @@ class BalanceCheckTest {
 	void nothingIsComparedWithoutABalanceOrAnOpenCycle() {
 		assertThat(BalanceCheck.of(List.of(CYCLE), List.of(), List.of(), null, TODAY)).isEmpty();
 		assertThat(BalanceCheck.of(List.of(CYCLE), List.of(), List.of(),
-				new SmsLinks.Balance(null, null, CYCLE.id(), BigDecimal.ZERO, null), TODAY)).isEmpty();
+				new SmsLinks.Balance(null, null, CYCLE.id(), BigDecimal.ZERO, null, SkipState.AUTO), TODAY)).isEmpty();
 		// a balance from before the salary means nothing in the new cycle
 		CycleData salary = new CycleData(UUID.randomUUID(), LocalDate.parse("2026-11-11"), new BigDecimal("5000"), null);
 		assertThat(BalanceCheck.of(List.of(CYCLE, salary), List.of(), List.of(), bank("543.21"), TODAY)).isEmpty();

@@ -9,6 +9,7 @@ import java.util.UUID;
  * An entry as the calculations see it (R-ENT-01). Built from the database in the services;
  * the calculation classes never touch the database.
  *
+ * @param detail    what it was for, under the description (D-60); empty when there is none
  * @param deletedAt set for a soft-deleted entry, which counts nowhere (R-GEN-03)
  */
 public record EntryData(
@@ -16,6 +17,7 @@ public record EntryData(
 		EntryType type,
 		BigDecimal amount,
 		String name,
+		String detail,
 		UUID categoryId,
 		LocalDate date,
 		UUID accountId,

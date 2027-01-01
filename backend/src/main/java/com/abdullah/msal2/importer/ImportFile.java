@@ -61,8 +61,8 @@ public record ImportFile(Kind kind, boolean newer, String currentId, List<Profil
 	 * An entry ready to save: its account and category are ids of this profile's file data
 	 * (fixed by DATABASE.md 6.2), and {@code categoryId} may be "cat_other" to create.
 	 */
-	public record Entry(String id, boolean income, BigDecimal amount, String name, String categoryId, LocalDate date,
-			String accountId, Instant createdAt, Instant updatedAt, Instant deletedAt) {
+	public record Entry(String id, boolean income, BigDecimal amount, String name, String detail, String categoryId,
+			LocalDate date, String accountId, Instant createdAt, Instant updatedAt, Instant deletedAt) {
 	}
 
 	/** Generated ids (for records without one) start with this, and are not kept as legacy ids. */

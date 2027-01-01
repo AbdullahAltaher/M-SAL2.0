@@ -34,7 +34,7 @@ public final class EntrySearch {
 	}
 
 	/**
-	 * Entries whose description or category name contains the query, in the given category
+	 * Entries whose description, detail or category name contains the query, in the given category
 	 * if one is set. An empty query matches everything.
 	 *
 	 * @param categoryName the display name of a category id
@@ -44,7 +44,8 @@ public final class EntrySearch {
 		String q = key(query);
 		return entries.stream()
 				.filter(e -> categoryId == null || categoryId.equals(e.categoryId()))
-				.filter(e -> q.isEmpty() || key(e.name()).contains(q) || key(categoryName.apply(e.categoryId())).contains(q))
+				.filter(e -> q.isEmpty() || key(e.name()).contains(q) || key(e.detail()).contains(q)
+						|| key(categoryName.apply(e.categoryId())).contains(q))
 				.toList();
 	}
 }

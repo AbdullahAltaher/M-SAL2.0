@@ -58,7 +58,7 @@ public class CycleController {
 
 	@PatchMapping("/salary-cycles/{cycleId}")
 	public CycleResponse update(CurrentUser user, @PathVariable UUID cycleId, Patch<UpdateCycleRequest> patch) {
-		return service.update(user.id(), cycleId, patch);
+		return service.update(user.id(), cycleId, patch, Today.of(clock, user.timeZone()));
 	}
 
 	@GetMapping("/salary-cycles/{cycleId}/move-impact")

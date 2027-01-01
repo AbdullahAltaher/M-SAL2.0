@@ -302,8 +302,9 @@ public class ImportParser {
 						}
 					}
 					String name = text(en.get("name"));
+					String detail = text(en.get("detail"));
 					entryList.add(new Entry(id, "income".equals(text(en.get("type"))), amount, name == null ? "" : name,
-							category, date, account, createdAt, instant(en.get("updatedAt")), deletedAt));
+							detail == null ? "" : detail.strip(), category, date, account, createdAt, instant(en.get("updatedAt")), deletedAt));
 				}
 			}
 			if (needOther) {

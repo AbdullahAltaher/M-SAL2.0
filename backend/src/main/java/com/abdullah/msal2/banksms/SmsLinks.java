@@ -10,9 +10,12 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import com.abdullah.msal2.banksms.BalanceCheck.SkipState;
+
 /**
  * The bank account digits linked to an account of the app ({@code sms_account_links}, V9, B-11),
- * with the latest balance read from the bank's messages and the accepted difference (V11, B-24).
+ * with the latest balance read from the bank's messages and the accepted difference (V11, B-24),
+ * and what became of it (V13, B-26).
  */
 @Repository
 public class SmsLinks {
@@ -29,7 +32,14 @@ public class SmsLinks {
 	 * @param cycleId       the cycle open when it came; in another cycle it means nothing
 	 * @param offsetCycleId the cycle {@code offset} was accepted in; in another cycle there is none
 	 */
-	public record Balance(BigDecimal bank, Instant at, UUID cycleId, BigDecimal offset, UUID offsetCycleId) {
+	public record Balance(BigDecimal bank, Instant at, UUID cycleId, BigDecimal offset, UUID offsetCycleId,
+			SkipState state) {
+
+		/** The difference accepted in this cycle that seems to have left the bank, or null (B-26). */
+		BigDecimal gone(UUID openCycleId) {
+			return state == SkipState.GONE && offset.signum() != 0 && openCycleId != null
+					&& openCycleId.equals(offsetCycleId) ? offset : null;
+		}
 	}
 
 	private final JdbcTemplate jdbc;
@@ -60,8 +70,18 @@ public class SmsLinks {
 		jdbc.update("""
 				insert into msal.sms_account_links (user_id, account_id, suffix, created_at) values (?, ?, ?, ?)
 				on conflict (user_id, suffix) do update set account_id = excluded.account_id, bank_balance = null,
-				    bank_balance_at = null, bank_balance_cycle_id = null, balance_offset = 0, offset_cycle_id = null
+				    bank_balance_at = null, bank_balance_cycle_id = null, balance_offset = 0, offset_cycle_id = null,
+				    offset_state = 'AUTO'
 				""", userId, accountId, suffix, Timestamp.from(now));
+	}
+
+	/**
+	 * Waits until no other change of the account's balance is being saved, and keeps others waiting
+	 * until this one is (a message may come while another is approved). Read the balance after it.
+	 */
+	public void lock(UUID userId, UUID accountId) {
+		jdbc.queryForList("select suffix from msal.sms_account_links where user_id = ? and account_id = ? order by suffix for update",
+				String.class, userId, accountId);
 	}
 
 	/**
@@ -70,13 +90,13 @@ public class SmsLinks {
 	 */
 	public Optional<Balance> balanceOf(UUID userId, UUID accountId) {
 		List<Balance> balances = jdbc.query("""
-				select bank_balance, bank_balance_at, bank_balance_cycle_id, balance_offset, offset_cycle_id
+				select bank_balance, bank_balance_at, bank_balance_cycle_id, balance_offset, offset_cycle_id, offset_state
 				from msal.sms_account_links
 				where user_id = ? and account_id = ?
 				""", (rs, i) -> {
 			Timestamp at = rs.getTimestamp(2);
 			return new Balance(rs.getBigDecimal(1), at == null ? null : at.toInstant(), rs.getObject(3, UUID.class),
-					rs.getBigDecimal(4), rs.getObject(5, UUID.class));
+					rs.getBigDecimal(4), rs.getObject(5, UUID.class), SkipState.valueOf(rs.getString(6)));
 		}, userId, accountId);
 		return balances.size() == 1 ? Optional.of(balances.getFirst()) : Optional.empty();
 	}
@@ -99,8 +119,16 @@ public class SmsLinks {
 
 	/** "تخطَّ": the accepted difference of the account in this cycle, on all its links. */
 	public void saveOffset(UUID userId, UUID accountId, BigDecimal offset, UUID cycleId) {
-		jdbc.update("update msal.sms_account_links set balance_offset = ?, offset_cycle_id = ? where user_id = ? and account_id = ?",
-				offset, cycleId, userId, accountId);
+		jdbc.update("""
+				update msal.sms_account_links set balance_offset = ?, offset_cycle_id = ?, offset_state = 'AUTO'
+				where user_id = ? and account_id = ?
+				""", offset, cycleId, userId, accountId);
+	}
+
+	/** What became of the accepted difference (B-26). */
+	public void saveState(UUID userId, UUID accountId, SkipState state) {
+		jdbc.update("update msal.sms_account_links set offset_state = ? where user_id = ? and account_id = ?",
+				state.name(), userId, accountId);
 	}
 
 	public int delete(UUID userId, String suffix) {

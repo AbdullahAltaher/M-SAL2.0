@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import com.abdullah.msal2.expenses.EntryDtos;
 import com.abdullah.msal2.expenses.EntryDtos.EntryResponse;
 
 /**
@@ -57,10 +58,12 @@ public final class BankSmsDtos {
 
 	/**
 	 * @param remember  add the merchant's name as a word of this category (B-16)
+	 * @param detail    optional: what it was for, under the description (DESIGN.md D-60)
 	 * @param entryDate another day than the one the message arrived, such as yesterday for a payment
 	 *                  after midnight (B-21); null keeps the day it arrived
 	 */
-	public record ApproveRequest(UUID categoryId, @Size(max = 200) String name, Boolean remember, String entryDate) {
+	public record ApproveRequest(UUID categoryId, @Size(max = 200) String name,
+			@Size(max = EntryDtos.MAX_DETAIL) String detail, Boolean remember, String entryDate) {
 	}
 
 	// ── The bank's balance (B-24) ───────────────────────────────
@@ -87,13 +90,21 @@ public final class BankSmsDtos {
 
 	/**
 	 * @param diff  the difference the user saw; refused if it changed since (SRV-011-E005)
-	 * @param lines the operations, whose amounts add up to the difference
+	 * @param lines the operations, whose amounts add up to the difference, or less to leave the rest for later
 	 */
 	public record SettleRequest(String diff, @NotNull @Size(min = 1, max = 20) List<@Valid SettleLine> lines) {
 	}
 
 	/** "تخطَّ": accepts the difference the user saw. */
 	public record SkipRequest(String diff) {
+	}
+
+	/** Is the accepted difference that seems to have left the bank still there (B-26)? */
+	public record GoneAnswerRequest(@NotNull Boolean stillThere) {
+	}
+
+	/** @param balance the difference now, or null when the app matches the bank */
+	public record GoneAnswerResponse(BankBalanceResponse balance) {
 	}
 
 	/** @param balance the difference left, or null when the app matches the bank */

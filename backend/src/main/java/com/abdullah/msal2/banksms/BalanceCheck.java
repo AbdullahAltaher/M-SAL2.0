@@ -18,7 +18,7 @@ import com.abdullah.msal2.system.money.Money;
  * Some debits come with no message (fees abroad, VAT, a charity box at the cash machine), so the
  * bank can hold less than the app thinks. Every debit message ends with the balance after it:
  * <pre>
- * app  = what is left in the open cycle − the account's messages still waiting for review − the accepted difference
+ * app  = what is left in the open cycle − the account's messages still waiting for review − the accepted difference, while it counts
  * diff = app − the balance of the latest message
  * </pre>
  * The waiting messages are already gone from the bank, so the order they are approved in does not
@@ -27,7 +27,7 @@ import com.abdullah.msal2.system.money.Money;
  * <p>
  * An accepted difference can go away by itself: 1000.00 more in the bank, skipped, then withdrawn
  * with no message. Taken off the app still, it would turn into a false difference the other way.
- * So it counts only while the bank still holds it ({@link #counts}).
+ * So it has a {@link SkipState}, decided when something changes ({@link #next}) and kept (B-26).
  * <p>
  * Nothing is compared without a balance, without an open cycle that started by today, with a
  * balance from another cycle (before a new salary, or the open cycle deleted), while a waiting
@@ -37,19 +37,40 @@ import com.abdullah.msal2.system.money.Money;
  */
 public final class BalanceCheck {
 
+	/** What is left beside an accepted difference that went is small: a tenth of it, at most (B-26). */
+	private static final BigDecimal TENTH = new BigDecimal("0.1");
+
+	/** What became of the difference accepted with "تخطَّ" (V13, B-26). */
+	public enum SkipState {
+		/** Counted, and watched. */
+		AUTO,
+		/** It seems to have left the bank: not counted, and the user is told. */
+		GONE,
+		/** The user said it is still there: counted, and not decided again. */
+		HELD
+	}
+
 	/**
-	 * @param cycleId the open cycle the comparison is made in ("تخطَّ" keeps its offset there)
-	 * @param offset  the difference accepted with "تخطَّ" in this cycle, already in {@code app}; zero
-	 *                when it no longer counts
-	 * @param settled a difference was accepted, and the app matches the bank exactly without it: it
-	 *                is gone and can be forgotten
+	 * @param cycleId  the open cycle the comparison is made in ("تخطَّ" keeps its offset there)
+	 * @param offset   the part of {@code accepted} already in {@code app}: all of it or zero
+	 * @param accepted the difference accepted with "تخطَّ" in this cycle, or zero
 	 * @param cycleStart the first day an operation of "سجّل الفرق" may have
 	 */
 	public record Result(BigDecimal bank, BigDecimal app, BigDecimal diff, UUID cycleId, BigDecimal offset,
-			boolean settled, LocalDate cycleStart) {
+			BigDecimal accepted, SkipState state, LocalDate cycleStart) {
 
 		public boolean matches() {
 			return diff.signum() == 0;
+		}
+
+		/** The app less the bank, with nothing accepted. */
+		public BigDecimal real() {
+			return diff.add(offset);
+		}
+
+		/** The same figures once the accepted difference is in another state. */
+		Result in(SkipState next) {
+			return result(bank, app.add(offset), cycleId, accepted, next, cycleStart);
 		}
 	}
 
@@ -75,25 +96,62 @@ public final class BalanceCheck {
 				? Money.round(balance.offset()) : Money.ZERO;
 		BigDecimal pending = Money.sum(waiting.stream().map(PendingEntries.Row::amount).toList());
 		BigDecimal held = Money.round(remaining.subtract(pending));
-		BigDecimal bank = Money.round(balance.bank());
-		BigDecimal real = held.subtract(bank);
-		BigDecimal offset = counts(accepted, real) ? accepted : Money.ZERO;
-		BigDecimal app = Money.round(held.subtract(offset));
-		return Optional.of(new Result(bank, app, Money.round(app.subtract(bank)), open.id(), offset,
-				accepted.signum() != 0 && real.signum() == 0, open.startDate()));
+		return Optional.of(result(Money.round(balance.bank()), held, open.id(), accepted,
+				accepted.signum() == 0 ? SkipState.AUTO : balance.state(), open.startDate()));
 	}
 
 	/**
-	 * Does the accepted difference still count? Not once the app matches the bank without it, or
-	 * passed it by less than it was: 1000.00 more was skipped, then 1003.00 left the bank, so only
-	 * the 3.00 shows. When it passed by more, it is something else: a fee of 3.00 was skipped, then
-	 * 1000.00 came in, and that is 1000.00 and not 997.00.
+	 * Whatever was accepted, two equal figures are no difference: the app and the bank hold the same,
+	 * or are apart by exactly what was accepted. Only the user's own word ("HELD") is above that.
 	 *
-	 * @param real what the app holds less the bank, without the accepted difference
+	 * @param held what the app holds, with nothing accepted
 	 */
-	private static boolean counts(BigDecimal accepted, BigDecimal real) {
-		boolean passed = real.signum() != accepted.signum();
-		return !(passed && real.abs().compareTo(accepted.abs()) < 0);
+	private static Result result(BigDecimal bank, BigDecimal held, UUID cycleId, BigDecimal accepted, SkipState state,
+			LocalDate cycleStart) {
+		BigDecimal real = held.subtract(bank);
+		boolean counts = switch (state) {
+			case HELD -> true;
+			case AUTO -> real.signum() != 0;
+			case GONE -> real.compareTo(accepted) == 0;
+		};
+		BigDecimal offset = counts ? accepted : Money.ZERO;
+		BigDecimal app = Money.round(held.subtract(offset));
+		return new Result(bank, app, Money.round(app.subtract(bank)), cycleId, offset, accepted, state, cycleStart);
+	}
+
+	/**
+	 * What became of the accepted difference, after a change (B-26).
+	 * <ul>
+	 * <li>The app and the bank are apart by exactly it: it is there, even if it was thought gone (a
+	 * message that was missed is pasted, or an ignored one is written by hand).
+	 * <li>They are equal without it: it is gone.
+	 * <li>The bank's side moved, and what is left without it is small beside it: it is gone, with a
+	 * fee or a small refund. 1000.00 accepted and 1003.00 out is 3.00. With 1200.00 out, or an income
+	 * of 20.00 after a fee of 12.00, nobody can tell, so the whole amount shows.
+	 * <li>A message of about its amount is ignored: that took it out, whatever else is missing. So
+	 * the order messages are ignored in does not matter.
+	 * </ul>
+	 * What the user records by hand only moves the app, so it never decides by "small": the
+	 * difference goes down by exactly what was recorded.
+	 *
+	 * @param bankMoved a message came, or one was ignored
+	 * @param ignored   the amount of the ignored message, or null
+	 */
+	public static SkipState next(Result r, boolean bankMoved, BigDecimal ignored) {
+		BigDecimal accepted = r.accepted();
+		if (accepted.signum() == 0 || r.real().compareTo(accepted) == 0) {
+			return SkipState.AUTO;
+		}
+		if (r.state() != SkipState.AUTO) {
+			return r.state();
+		}
+		boolean gone = r.real().signum() == 0 || bankMoved && small(r.real(), accepted)
+				|| ignored != null && accepted.signum() < 0 && small(ignored.add(accepted), accepted);
+		return gone ? SkipState.GONE : SkipState.AUTO;
+	}
+
+	private static boolean small(BigDecimal left, BigDecimal accepted) {
+		return left.abs().compareTo(accepted.abs().multiply(TENTH)) <= 0;
 	}
 
 	/** The latest cycle, if it started by today: the one a balance is compared in. */

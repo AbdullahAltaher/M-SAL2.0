@@ -3,6 +3,7 @@ package com.abdullah.msal2.expenses;
 import static com.abdullah.msal2.Fixtures.createdAt;
 import static com.abdullah.msal2.Fixtures.d;
 import static com.abdullah.msal2.Fixtures.deleted;
+import static com.abdullah.msal2.Fixtures.detailed;
 import static com.abdullah.msal2.Fixtures.exp;
 import static com.abdullah.msal2.Fixtures.id;
 import static com.abdullah.msal2.Fixtures.ids;
@@ -56,7 +57,7 @@ class QuickPicksTest {
 	}
 
 	private static Shortcut s(String name, String category, String amount) {
-		return new Shortcut(name, id(category), m(amount));
+		return new Shortcut(name, "", id(category), m(amount));
 	}
 
 	@Test
@@ -73,6 +74,18 @@ class QuickPicksTest {
 		List<EntryData> list = new ArrayList<>(times(2, "قهوة", "coffee", "18.00", "2026-11-01"));
 		list.add(e("قهوه", "coffee", "18.00", "2026-11-05"));
 		assertThat(shortcuts(list)).containsExactly(s("قهوه", "coffee", "18.00"));
+	}
+
+	/** D-60: one description with two details is two shortcuts, each saved with its own. */
+	@Test
+	void anotherDetailIsAnotherShortcut() {
+		List<EntryData> list = new ArrayList<>();
+		for (EntryData e : times(2, "فواتير Apple", "food", "15.00", "2026-11-01")) {
+			list.add(detailed(e, "Insta Plus"));
+		}
+		list.add(detailed(e("فواتير Apple", "food", "15.00", "2026-11-05"), "Snap Plus"));
+		assertThat(shortcuts(list))
+				.containsExactly(new Shortcut("فواتير Apple", "Insta Plus", id("food"), m("15.00")));
 	}
 
 	@Test

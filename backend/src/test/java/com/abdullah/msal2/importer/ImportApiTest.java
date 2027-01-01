@@ -102,6 +102,15 @@ class ImportApiTest extends IntegrationTest {
 		assertThat(count("budgets", user)).isEqualTo(1);
 	}
 
+	/** D-60: an entry's detail is in the export and comes back with the import. */
+	@Test
+	void theDetailSurvivesTheImportAndTheExport() throws Exception {
+		TestUser user = signUp("sara");
+		importFile(user, OLD_FILE.replace("\"name\": \"غداء\"", "\"name\": \"غداء\", \"detail\": \"مع الأهل\""), "REPLACE")
+				.andExpect(status().isOk());
+		assertThat(export(user).toString()).containsOnlyOnce("\"detail\"").contains("\"detail\":\"مع الأهل\"");
+	}
+
 	@Test
 	void badFilesAreRefusedWithTheirCodes() throws Exception {
 		TestUser user = signUp("sara");

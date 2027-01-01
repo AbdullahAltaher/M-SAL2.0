@@ -366,11 +366,11 @@ public class ImportService {
 				Timestamp updated = e.updatedAt() == null ? created : Timestamp.from(e.updatedAt());
 				jdbc.update("""
 						insert into msal.entries (id, user_id, budget_id, account_id, category_id, type, amount, name,
-						    entry_date, legacy_id, created_at, updated_at, deleted_at)
-						values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+						    detail, entry_date, legacy_id, created_at, updated_at, deleted_at)
+						values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 						""", ids.id(), userId, budgetId, accounts.get(e.accountId()), categories.get(e.categoryId()),
-						e.income() ? "INCOME" : "EXPENSE", e.amount(), e.name(), e.date(), ids.legacy(), created, updated,
-						e.deletedAt() == null ? null : Timestamp.from(e.deletedAt()));
+						e.income() ? "INCOME" : "EXPENSE", e.amount(), e.name(), e.detail(), e.date(), ids.legacy(), created,
+						updated, e.deletedAt() == null ? null : Timestamp.from(e.deletedAt()));
 				entries.put(e.id(), ids.id());
 			}
 

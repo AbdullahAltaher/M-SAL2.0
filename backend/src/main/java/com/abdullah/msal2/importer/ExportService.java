@@ -136,7 +136,7 @@ public class ExportService {
 			}
 		});
 		jdbc.query("""
-				select id, budget_id, account_id, category_id, type, amount, name, entry_date,
+				select id, budget_id, account_id, category_id, type, amount, name, detail, entry_date,
 				       created_at, updated_at, deleted_at
 				from msal.entries where user_id = :userId order by entry_date, created_at
 				""", user, rs -> {
@@ -151,6 +151,9 @@ public class ExportService {
 					.put("accountId", rs.getString("account_id"))
 					.put("createdAt", millis(rs.getTimestamp("created_at")))
 					.put("updatedAt", millis(rs.getTimestamp("updated_at")));
+			if (!rs.getString("detail").isEmpty()) {
+				entry.put("detail", rs.getString("detail")); // D-60; M-SAL keeps unknown fields
+			}
 			if (rs.getTimestamp("deleted_at") != null) {
 				entry.put("deletedAt", millis(rs.getTimestamp("deleted_at")));
 			}

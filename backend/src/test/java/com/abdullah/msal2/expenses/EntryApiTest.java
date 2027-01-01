@@ -182,6 +182,34 @@ class EntryApiTest extends IntegrationTest {
 				.andExpect(jsonPath("$.name").value("شاورما"));
 	}
 
+	/** D-60: the optional detail is kept, changed, cleared, copied, searched and suggested. */
+	@Test
+	void anEntryMayHaveADetailUnderItsDescription() throws Exception {
+		TestUser user = signUp("sara");
+		Map<String, Object> body = entry(user, "15", "فواتير Apple", "2026-11-10");
+		assertThat(add(user, body).get("detail").asString()).as("none").isEmpty();
+		body.put("detail", "  Insta Plus ");
+		JsonNode made = add(user, body);
+		assertThat(made.get("detail").asString()).isEqualTo("Insta Plus");
+		String path = "/api/v1/entries/" + made.get("id").asString();
+
+		call(user, post(path + "/duplicate")).andExpect(jsonPath("$.detail").value("Insta Plus"));
+		call(user, get("/api/v1/accounts/" + accountOf(user) + "/entries?cycle=none&q=insta"))
+				.andExpect(jsonPath("$.days.length()").value(2));
+		call(user, get("/api/v1/budgets/" + budgetOf(user) + "/entries/suggestions?categoryId="
+				+ categoryOf(user, "cat_food"))).andExpect(jsonPath("$.suggestions.length()").value(1))
+				.andExpect(jsonPath("$.details[0].name").value("فواتير Apple"))
+				.andExpect(jsonPath("$.details[0].details[0]").value("Insta Plus"));
+
+		// A change that does not mention it leaves it; an empty one clears it
+		send(user, patch(path), Map.of("amount", "16", "version", 0)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.detail").value("Insta Plus"));
+		send(user, patch(path), Map.of("detail", "", "version", 1)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.detail").value(""));
+		body.put("detail", "x".repeat(101));
+		send(user, post("/api/v1/budgets/" + budgetOf(user) + "/entries"), body).andExpect(status().isBadRequest());
+	}
+
 	@Test
 	void quickPicksForTheEntrySheet() throws Exception {
 		TestUser user = signUp("sara");

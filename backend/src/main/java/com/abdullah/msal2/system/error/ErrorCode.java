@@ -68,7 +68,7 @@ public enum ErrorCode {
 	SRV_011_E003("SRV-011-E003", HttpStatus.BAD_REQUEST, "الكلمة طويلة (الحد 40 حرفًا)."),
 	SRV_011_E004("SRV-011-E004", HttpStatus.BAD_REQUEST, "اختر فئة قبل الاعتماد."),
 	SRV_011_E005("SRV-011-E005", HttpStatus.CONFLICT, "تغيّر الفرق عن البنك. افتحه من جديد."),
-	SRV_011_E006("SRV-011-E006", HttpStatus.BAD_REQUEST, "مجموع العمليات لازم يساوي الفرق."),
+	SRV_011_E006("SRV-011-E006", HttpStatus.BAD_REQUEST, "مجموع العمليات أكبر من الفرق."),
 	SRV_011_E007("SRV-011-E007", HttpStatus.BAD_REQUEST, "اختر يومًا من الدورة الحالية، وليس بعد اليوم.");
 
 	private static final Map<String, ErrorCode> BY_CODE = Arrays.stream(values())

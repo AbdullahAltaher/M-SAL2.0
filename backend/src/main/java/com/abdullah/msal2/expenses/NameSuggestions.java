@@ -2,11 +2,13 @@ package com.abdullah.msal2.expenses;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Description suggestions for a category (R-ENT-12), from M-SAL's {@code suggestNames}.
@@ -30,6 +32,10 @@ public final class NameSuggestions {
 		Instant at;
 	}
 
+	/** A description and the details written under it, most used first. */
+	public record Details(String name, List<String> details) {
+	}
+
 	private NameSuggestions() {
 	}
 
@@ -37,12 +43,35 @@ public final class NameSuggestions {
 	 * @param starters the category's default suggestions ({@code category_templates.default_suggestions})
 	 */
 	public static List<String> suggest(List<EntryData> entries, UUID categoryId, int limit, List<String> starters) {
-		Map<String, Group> groups = new LinkedHashMap<>();
-		for (EntryData entry : entries.stream().sorted(OLDEST_FIRST).toList()) {
-			if (!entry.isLive() || !categoryId.equals(entry.categoryId())) {
-				continue;
+		List<String> names = ranked(ofCategory(entries, categoryId), EntryData::name, limit);
+		return names.isEmpty() ? starters.stream().limit(limit).toList() : names;
+	}
+
+	/**
+	 * What was written before under each description of the category (D-60), ranked as the
+	 * descriptions are. Descriptions that never had a detail are left out.
+	 */
+	public static List<Details> details(List<EntryData> entries, UUID categoryId, int limit) {
+		Map<String, List<EntryData>> byName = new LinkedHashMap<>();
+		for (EntryData entry : ofCategory(entries, categoryId)) {
+			if (!EntryRules.cleanName(entry.detail()).isEmpty()) {
+				byName.computeIfAbsent(EntrySearch.key(entry.name()), k -> new ArrayList<>()).add(entry);
 			}
-			String name = EntryRules.cleanName(entry.name());
+		}
+		return byName.values().stream()
+				.map(list -> new Details(EntryRules.cleanName(list.getLast().name()), ranked(list, EntryData::detail, limit)))
+				.toList();
+	}
+
+	private static List<EntryData> ofCategory(List<EntryData> entries, UUID categoryId) {
+		return entries.stream().filter(e -> e.isLive() && categoryId.equals(e.categoryId())).sorted(OLDEST_FIRST).toList();
+	}
+
+	/** @param entries oldest first */
+	private static List<String> ranked(List<EntryData> entries, Function<EntryData, String> text, int limit) {
+		Map<String, Group> groups = new LinkedHashMap<>();
+		for (EntryData entry : entries) {
+			String name = EntryRules.cleanName(text.apply(entry));
 			if (name.isEmpty()) {
 				continue;
 			}
@@ -65,9 +94,6 @@ public final class NameSuggestions {
 					group.at = entry.createdAt();
 				}
 			}
-		}
-		if (groups.isEmpty()) {
-			return starters.stream().limit(limit).toList();
 		}
 		return groups.values().stream()
 				.sorted(Comparator.comparingInt((Group g) -> g.count).reversed()

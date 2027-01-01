@@ -58,7 +58,7 @@ public final class Fixtures {
 	}
 
 	public static EntryData exp(String name, String date, String amount) {
-		return new EntryData(id(name), EntryType.EXPENSE, m(amount), "", id("cat_food"), d(date), id("acc_main"),
+		return new EntryData(id(name), EntryType.EXPENSE, m(amount), "", "", id("cat_food"), d(date), id("acc_main"),
 				Instant.EPOCH.plusMillis(1), null);
 	}
 
@@ -67,27 +67,32 @@ public final class Fixtures {
 	}
 
 	public static EntryData withType(EntryData e, EntryType type) {
-		return new EntryData(e.id(), type, e.amount(), e.name(), e.categoryId(), e.date(), e.accountId(),
+		return new EntryData(e.id(), type, e.amount(), e.name(), e.detail(), e.categoryId(), e.date(), e.accountId(),
 				e.createdAt(), e.deletedAt());
 	}
 
 	public static EntryData deleted(EntryData e) {
-		return new EntryData(e.id(), e.type(), e.amount(), e.name(), e.categoryId(), e.date(), e.accountId(),
+		return new EntryData(e.id(), e.type(), e.amount(), e.name(), e.detail(), e.categoryId(), e.date(), e.accountId(),
 				e.createdAt(), Instant.EPOCH.plusMillis(9));
 	}
 
 	public static EntryData inCategory(EntryData e, String category) {
-		return new EntryData(e.id(), e.type(), e.amount(), e.name(), id(category), e.date(), e.accountId(),
+		return new EntryData(e.id(), e.type(), e.amount(), e.name(), e.detail(), id(category), e.date(), e.accountId(),
 				e.createdAt(), e.deletedAt());
 	}
 
 	public static EntryData named(EntryData e, String entryName) {
-		return new EntryData(e.id(), e.type(), e.amount(), entryName, e.categoryId(), e.date(), e.accountId(),
+		return new EntryData(e.id(), e.type(), e.amount(), entryName, e.detail(), e.categoryId(), e.date(), e.accountId(),
+				e.createdAt(), e.deletedAt());
+	}
+
+	public static EntryData detailed(EntryData e, String detail) {
+		return new EntryData(e.id(), e.type(), e.amount(), e.name(), detail, e.categoryId(), e.date(), e.accountId(),
 				e.createdAt(), e.deletedAt());
 	}
 
 	public static EntryData createdAt(EntryData e, long millis) {
-		return new EntryData(e.id(), e.type(), e.amount(), e.name(), e.categoryId(), e.date(), e.accountId(),
+		return new EntryData(e.id(), e.type(), e.amount(), e.name(), e.detail(), e.categoryId(), e.date(), e.accountId(),
 				Instant.ofEpochMilli(millis), e.deletedAt());
 	}
 }

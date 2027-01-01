@@ -17,8 +17,8 @@ import java.util.stream.Collectors;
  * categories by how much they are used (R-ENT-15). New rules, not in M-SAL.
  * <p>
  * Both look at the budget's live expenses (not income) of the last {@link #DAYS} days up to today.
- * A shortcut is one description (spelling variants as one, as in {@link NameSuggestions}), one
- * category and one amount, used at least twice, in a category that is not hidden.
+ * A shortcut is one description (spelling variants as one, as in {@link NameSuggestions}) with its
+ * detail if it has one (D-60), one category and one amount, used at least twice, in a category that is not hidden.
  */
 public final class QuickPicks {
 
@@ -30,7 +30,7 @@ public final class QuickPicks {
 	public record CategoryRef(UUID id, boolean hidden, int sortOrder) {
 	}
 
-	public record Shortcut(String name, UUID categoryId, BigDecimal amount) {
+	public record Shortcut(String name, String detail, UUID categoryId, BigDecimal amount) {
 	}
 
 	public record Result(List<Shortcut> shortcuts, List<UUID> categoryOrder) {
@@ -43,6 +43,7 @@ public final class QuickPicks {
 
 	private static final class Group {
 		String name;
+		String detail;
 		UUID categoryId;
 		BigDecimal amount;
 		int count;
@@ -71,11 +72,13 @@ public final class QuickPicks {
 				continue;
 			}
 			BigDecimal amount = entry.amount().stripTrailingZeros();
-			String key = EntrySearch.key(name) + '|' + entry.categoryId() + '|' + amount.toPlainString();
+			String detail = EntryRules.cleanName(entry.detail());
+			String key = EntrySearch.key(name) + '|' + EntrySearch.key(detail) + '|' + entry.categoryId() + '|' + amount.toPlainString();
 			Group group = groups.computeIfAbsent(key, k -> new Group());
 			group.count++;
 			// entries come oldest first, so each one is the latest seen so far
 			group.name = name;
+			group.detail = detail;
 			group.categoryId = entry.categoryId();
 			group.amount = entry.amount();
 			group.day = entry.date();
@@ -88,7 +91,7 @@ public final class QuickPicks {
 						.thenComparing((Group g) -> g.at, Comparator.reverseOrder())
 						.thenComparing(g -> g.name))
 				.limit(LIMIT)
-				.map(g -> new Shortcut(g.name, g.categoryId, g.amount))
+				.map(g -> new Shortcut(g.name, g.detail, g.categoryId, g.amount))
 				.toList();
 	}
 

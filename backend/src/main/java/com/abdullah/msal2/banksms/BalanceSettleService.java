@@ -4,16 +4,17 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.abdullah.msal2.banksms.BalanceCheck.SkipState;
 import com.abdullah.msal2.banksms.BankSmsDtos.BankBalanceResponse;
 import com.abdullah.msal2.banksms.BankSmsDtos.SettleLine;
 import com.abdullah.msal2.banksms.BankSmsDtos.SettleRequest;
 import com.abdullah.msal2.banksms.BankSmsDtos.SettleResponse;
+import com.abdullah.msal2.cycles.CycleData;
 import com.abdullah.msal2.cycles.Ledger;
 import com.abdullah.msal2.cycles.LedgerService;
 import com.abdullah.msal2.expenses.EntryDtos.CreateEntryRequest;
@@ -30,6 +31,7 @@ import com.abdullah.msal2.system.web.Inputs;
  * What the user does with a difference from the bank (BANK-SMS.md B-24): "سجّل الفرق" records it
  * as one or more operations (a fee abroad, a charity box, another fee), all at once; "تخطَّ"
  * accepts it for the open cycle. Both are refused if the difference changed since the user saw it.
+ * And what the user says when an accepted difference seems to have left the bank (B-26).
  */
 @Service
 public class BalanceSettleService {
@@ -51,11 +53,13 @@ public class BalanceSettleService {
 
 	/**
 	 * Each line becomes an entry exactly as {@code POST /entries} makes it: an expense when the bank
-	 * holds less, income when it holds more. The amounts add up to the difference, and each day is
-	 * in the open cycle, by today, so the app matches the bank after.
+	 * holds less, income when it holds more. The amounts add up to the difference or less: what is
+	 * not known yet stays as the difference, to record later (B-25). Each day is in the open cycle,
+	 * by today, so the difference goes down by exactly what was recorded.
 	 */
 	@Transactional
 	public SettleResponse settle(UUID userId, UUID accountId, SettleRequest request, LocalDate today) {
+		links.lock(userId, accountId);
 		Ledger ledger = ledgers.load(userId, accountId);
 		BalanceCheck.Result check = current(userId, ledger, request.diff(), today);
 		LocalDate cycleStart = ledger.cycles().stream().filter(c -> c.id().equals(check.cycleId())).findFirst()
@@ -69,7 +73,7 @@ public class BalanceSettleService {
 				throw new ApiException(ErrorCode.SRV_011_E007);
 			}
 		}
-		if (Money.sum(amounts).compareTo(check.diff().abs()) != 0) {
+		if (Money.sum(amounts).compareTo(check.diff().abs()) > 0) {
 			throw new ApiException(ErrorCode.SRV_011_E006);
 		}
 
@@ -79,7 +83,7 @@ public class BalanceSettleService {
 		for (int i = 0; i < request.lines().size(); i++) {
 			SettleLine line = request.lines().get(i);
 			made.add(entries.create(userId, budgetId, new CreateEntryRequest(type, amounts.get(i).toPlainString(),
-					line.name(), line.categoryId(), line.entryDate(), accountId)));
+					line.name(), null, line.categoryId(), line.entryDate(), accountId)));
 		}
 		BankBalanceResponse left = balances.refresh(userId, accountId, today).map(BankBalanceResponse::of).orElse(null);
 		return new SettleResponse(made, left);
@@ -88,11 +92,37 @@ public class BalanceSettleService {
 	/** "تخطَّ": the difference is accepted in this cycle, so it does not come back with the next message. */
 	@Transactional
 	public void skip(UUID userId, UUID accountId, String diff, LocalDate today) {
+		links.lock(userId, accountId);
 		BalanceCheck.Result check = current(userId, ledgers.load(userId, accountId), diff, today);
-		links.saveOffset(userId, accountId, Money.round(check.offset().add(check.diff())), check.cycleId());
+		BigDecimal offset = Money.round(check.real());
+		links.saveOffset(userId, accountId, offset, check.cycleId());
+		audit.record(userId, AuditAction.UPDATE, "bank_balance", accountId,
+				BankBalances.kept(check.accepted(), check.state()), BankBalances.kept(offset, SkipState.AUTO));
 		balances.refresh(userId, accountId, today);
-		audit.record(userId, AuditAction.UPDATE, "bank_balance", accountId, Map.of("offset", check.offset()),
-				Map.of("offset", check.offset().add(check.diff())));
+	}
+
+	/**
+	 * The user's answer when an accepted difference seems to have left the bank (B-26): right, and it
+	 * is forgotten; or it is still there, and it counts again until the two differ by exactly it, a
+	 * new "تخطَّ" or a new cycle.
+	 *
+	 * @return the difference now, or null when they match or there is no balance to compare yet
+	 */
+	@Transactional
+	public BankBalanceResponse answerGone(UUID userId, UUID accountId, boolean stillThere, LocalDate today) {
+		links.lock(userId, accountId);
+		UUID open = BalanceCheck.openCycle(ledgers.load(userId, accountId).cycles(), today).map(CycleData::id).orElse(null);
+		BigDecimal gone = links.balanceOf(userId, accountId).map(b -> b.gone(open))
+				.orElseThrow(() -> new ApiException(ErrorCode.SRV_011_E005));
+		if (stillThere) {
+			links.saveState(userId, accountId, SkipState.HELD);
+		}
+		else {
+			links.saveOffset(userId, accountId, Money.ZERO, null);
+		}
+		audit.record(userId, AuditAction.UPDATE, "bank_balance", accountId, BankBalances.kept(gone, SkipState.GONE),
+				stillThere ? BankBalances.kept(gone, SkipState.HELD) : BankBalances.kept(Money.ZERO, SkipState.AUTO));
+		return balances.refresh(userId, accountId, today).map(BankBalanceResponse::of).orElse(null);
 	}
 
 	/** The difference now, which must be the one the user saw. */

@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.abdullah.msal2.banksms.BankSmsDtos.ApproveRequest;
+import com.abdullah.msal2.banksms.BankSmsDtos.GoneAnswerRequest;
+import com.abdullah.msal2.banksms.BankSmsDtos.GoneAnswerResponse;
 import com.abdullah.msal2.banksms.BankSmsDtos.IngestRequest;
 import com.abdullah.msal2.banksms.BankSmsDtos.IngestResponse;
 import com.abdullah.msal2.banksms.BankSmsDtos.IngestStatus;
@@ -123,6 +125,13 @@ public class BankSmsController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void skip(CurrentUser user, @PathVariable UUID accountId, @Valid @RequestBody SkipRequest request) {
 		balance.skip(user.id(), accountId, request.diff(), today(user));
+	}
+
+	/** An accepted difference seems to have left the bank: is that right (B-26)? */
+	@PostMapping("/accounts/{accountId}/bank-balance/skipped")
+	public GoneAnswerResponse answerGone(CurrentUser user, @PathVariable UUID accountId,
+			@Valid @RequestBody GoneAnswerRequest request) {
+		return new GoneAnswerResponse(balance.answerGone(user.id(), accountId, request.stillThere(), today(user)));
 	}
 
 	// ── Settings ────────────────────────────────────────────────
