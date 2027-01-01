@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, effec
 
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
-import { Cycle, Entry, EntryInput, EntryType, QuickPicks } from '../../core/api/models';
+import { Cycle, Entry, EntryInput, EntryType, NameDetails, QuickPicks } from '../../core/api/models';
 import { SessionStore } from '../../core/session/session-store';
 import { parseEntryAmount, toLatinDigits } from '../../core/util/amounts';
 import { addDays, dayLabel, fullArabicDate, parseDate, shortArabicDate } from '../../core/util/dates';
@@ -14,8 +14,12 @@ import { SHEET_CLOSE_MS, Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
 import { Gratitude, NUMBERS_SEEN_MS } from '../gratitude/gratitude';
 import { flyCoin, untilCoinLands } from './coin-flight';
+import { DetailField, detailsOf } from './detail-field';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
+
+/** Typing the description does not draw the same options again */
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 /** The coin leaves when the sheet is most of the way down (D-49) */
 const COIN_AFTER_MS = 240;
@@ -29,7 +33,7 @@ const COIN_AFTER_MS = 240;
  */
 @Component({
   selector: 'app-entry-sheet',
-  imports: [Icon, Collapse],
+  imports: [Icon, Collapse, DetailField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './entry-sheet.html',
 })
@@ -57,6 +61,8 @@ export class EntrySheet implements OnInit {
   protected readonly amount = signal('');
   protected readonly categoryId = signal<string | null>(null);
   protected readonly name = signal('');
+  /** Optional, under the description (D-60) */
+  protected readonly detail = signal('');
   protected readonly date = signal(this.today);
   protected readonly accountId = signal<string | null>(null);
   protected readonly hint = signal('');
@@ -67,6 +73,8 @@ export class EntrySheet implements OnInit {
   private readonly quick = signal<QuickPicks | null>(null);
   protected readonly keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'];
   protected readonly suggestions = signal<string[]>([]);
+  private readonly details = signal<NameDetails[]>([]);
+  protected readonly detailOptions = computed(() => detailsOf(this.details(), this.name()), { equal: sameList });
   protected readonly cycles = signal<Cycle[]>([]);
   protected readonly busy = signal(false);
 
@@ -123,6 +131,7 @@ export class EntrySheet implements OnInit {
       this.amount.set(String(Number(d.amount)));
       this.categoryId.set(d.categoryId);
       this.name.set(d.name);
+      this.detail.set(d.detail ?? '');
       this.date.set(d.entryDate);
       this.accountId.set(d.accountId);
       this.hint.set(this.failed());
@@ -132,6 +141,7 @@ export class EntrySheet implements OnInit {
       this.amount.set(String(Number(e.amount)));
       this.categoryId.set(e.categoryId);
       this.name.set(e.name || this.store.catOf(e.categoryId).name);
+      this.detail.set(e.detail ?? '');
       this.date.set(e.entryDate);
       this.accountId.set(e.accountId);
       void this.loadSuggestions();
@@ -211,7 +221,7 @@ export class EntrySheet implements OnInit {
   protected saveShortcut(s: QuickPicks['shortcuts'][number]): void {
     if (this.busy()) return;
     this.send({
-      type: 'EXPENSE', amount: s.amount, name: s.name, categoryId: s.categoryId,
+      type: 'EXPENSE', amount: s.amount, name: s.name, detail: s.detail ?? '', categoryId: s.categoryId,
       entryDate: this.date(), accountId: this.accountId() ?? '',
     }, null, true);
   }
@@ -264,7 +274,9 @@ export class EntrySheet implements OnInit {
       this.hint.set('تاريخ غير صالح.');
       return;
     }
-    const body: EntryInput = { type: this.type(), amount, name, categoryId, entryDate: this.date(), accountId: this.accountId() ?? '' };
+    const body: EntryInput = {
+      type: this.type(), amount, name, detail: this.detail().trim(), categoryId, entryDate: this.date(), accountId: this.accountId() ?? '',
+    };
     this.send(body, this.editing(), false);
   }
 
@@ -319,12 +331,14 @@ export class EntrySheet implements OnInit {
     const budgetId = this.store.budgetId();
     if (!categoryId || !budgetId) return;
     try {
-      const list = (await this.api.suggestions(budgetId, categoryId)).suggestions;
+      const { suggestions: list, details } = await this.api.suggestions(budgetId, categoryId);
       if (categoryId !== this.categoryId()) return;
+      this.details.set(details ?? []);
       this.suggestions.set(list);
       if (pickSingle && list.length === 1 && !this.name().trim()) this.onName(list[0]);
     } catch {
       this.suggestions.set([]);
+      this.details.set([]);
     }
   }
 

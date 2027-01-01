@@ -12,7 +12,7 @@ import { smoothRoom } from '../../shared/motion/smooth-room';
 import { Sheets } from '../../shared/sheet/sheets';
 import { Toasts } from '../../shared/toast/toast';
 import { Gratitude } from '../gratitude/gratitude';
-import { fils, leftOf, money, settleLabel } from './bank-diff';
+import { fils, laterLabel, leftOf, money, settleLabel } from './bank-diff';
 import { ExpensesStore } from './expenses-store';
 
 /**
@@ -20,7 +20,8 @@ import { ExpensesStore } from './expenses-store';
  * abroad, a charity box at the cash machine, another fee), each recorded on its own. It opens with
  * the whole difference and one operation, its amount filled with what is left. "أضف" folds the
  * operation into the list, the number on top goes down, and the next operation opens by itself,
- * until nothing is left. Only then the save button shows, and all of them are saved at once.
+ * until nothing is left, and all of them are saved at once. What is not known yet can wait (B-25):
+ * with at least one operation added, a second button saves those, and the rest stays a difference.
  */
 @Component({
   selector: 'app-bank-diff-sheet',
@@ -102,6 +103,9 @@ import { ExpensesStore } from './expenses-store';
           }
         </div>
       </div>
+      @if (canLeave()) {
+        <button class="g-btn bd-later" type="button" dir="rtl" [disabled]="busy()" (click)="save()">{{ laterText() }}</button>
+      }
     } @else {
       <p class="bd-ok" dir="rtl"><app-icon name="check" [size]="16" [sw]="2.6" />تم تسجيل كل معاملات الـ {{ totalText }}</p>
       @if (hint()) {
@@ -141,6 +145,10 @@ export class BankDiffSheet {
   protected readonly open = computed(() => this.left() > 0 || !!this.editing());
   protected readonly number = computed(() => (this.editing()?.index ?? this.lines().length) + 1);
   protected readonly saveLabel = computed(() => settleLabel(this.lines().length, this.income));
+
+  /** Some operations are added and something is left: save them, and leave the rest for later */
+  protected readonly canLeave = computed(() => this.lines().length > 0 && this.left() > 0 && !this.editing());
+  protected readonly laterText = computed(() => laterLabel(this.added(), this.left()));
 
   protected readonly amount = signal(this.plain(this.left()));
   protected readonly categoryId = signal<string | null>(null);
@@ -291,8 +299,10 @@ export class BankDiffSheet {
       const res = await this.api.settleBankBalance(this.accountId, this.diff, this.lines());
       this.sheets.close();
       this.store.refresh();
-      this.gratitude.added('سُجّل الفرق', money(Math.abs(fils(this.diff))));
+      this.gratitude.added(this.left() > 0 ? 'سُجّل جزء من الفرق' : 'سُجّل الفرق', money(this.added()));
       if (res.balance) this.toasts.show('باقي فرق عن البنك: ', { money: String(Math.abs(Number(res.balance.diff))) });
+      // what was left is what was skipped before, and it left the bank: the bar on home says so (B-26)
+      else if (this.left() > 0) this.toasts.show('البنك والتطبيق متساويين الآن');
     } catch (e) {
       this.hint.set((e as ApiError).message);
       // the difference changed since the sheet opened (a new message): home shows the new one

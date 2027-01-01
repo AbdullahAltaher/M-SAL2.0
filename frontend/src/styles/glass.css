@@ -309,6 +309,14 @@ header.top{margin-inline:-12px;margin-top:-12px}
 .g-use-rows{list-style:none;padding-bottom:6px}
 .g-use-rows li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:5px 0}
 .g-use-rows .en{flex:1;min-width:0;font:400 14px var(--ar);color:var(--x-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-use-rows .en,.g-use-dt .en{text-align:right}
+.g-use-rows .en small{font-size:12.5px;color:var(--x-muted)}
+.g-use-dt{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:10px 0 2px}
+.g-use-dt .en{flex:1;min-width:0;font:600 14.5px var(--ar);color:var(--x-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-use-dt .money{flex:none;font-size:14.5px;font-weight:600;color:var(--x-text)}
+.g-use-dt .money .u{font-size:10px}
+.g-use-det .g-use-rows{margin-bottom:8px;padding:0 12px 0 0;border-right:2px solid var(--x-accent)}
+.g-use-det .rest .en,.g-use-det .rest .money{color:var(--x-muted)}
 .g-use-rows .money{flex:none;font-size:14px;font-weight:500;color:var(--x-text)}
 .g-use-rows .money .u{font-size:10px}
 /* ---- add sheet: grabber, required description, save bar, keyboard ---- */
@@ -560,6 +568,23 @@ app-entry-sheet .g-chips{flex-wrap:nowrap}
 .es-datechip{flex:none;gap:6px;padding:0 14px}
 .es-acct{flex:1;min-width:0;min-height:44px;height:44px;border-radius:999px;padding-block:0;font-size:15px}
 .es-dates{padding-top:8px}
+/* D-60: the optional detail under a description */
+app-detail-field{display:flow-root;position:relative}
+app-entry-sheet app-detail-field{margin-top:10px}
+app-entry-sheet .df-box{scroll-margin:12px 0 calc(320px + env(safe-area-inset-bottom))}
+.df-add{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;border-radius:16px;background:none;border:1px dashed color-mix(in srgb,var(--x-accent) 55%,var(--x-line));color:var(--x-accent-ink);font:600 13.5px var(--ar);cursor:pointer;transition:transform .3s var(--ease-out)}
+.df-add:active{transform:scale(.97)}
+.df-box{display:flex;flex-direction:column;gap:8px;padding-inline-start:12px;border-inline-start:2px solid var(--x-accent)}
+.df-box>*{flex-shrink:0}
+.df-head{display:flex;align-items:center;justify-content:space-between}
+.df-head .g-lab{margin:0}
+.df-x{display:grid;place-items:center;width:44px;height:32px;margin-inline-end:-8px;background:none;border:none;color:var(--x-muted);cursor:pointer}
+.df-chips{flex-wrap:nowrap}
+.df-chips .g-fchip{min-height:38px;font-size:13.5px}
+.df-box .df-in{text-align:right;width:100%;max-width:none;height:50px;min-height:50px;font-size:16px}
+.df-in::placeholder{color:var(--x-accent-ink);opacity:1}
+.es-det{font:400 12.5px var(--ar);color:var(--x-muted)}
+.x-det{color:var(--x-accent-ink);font-weight:500}
 /* the keypad sits with the save button at the bottom of the sheet */
 .es-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
 .es-key{min-height:50px;display:grid;place-items:center;border-radius:16px;background:var(--x-field);border:1px solid var(--x-line);color:var(--x-text);font:500 22px var(--num);cursor:pointer;touch-action:manipulation;transition:transform .3s var(--ease-out),background .3s}
@@ -814,6 +839,9 @@ app-day-strip{display:block;animation:stripIn .44s var(--ease-out)}
 
 /* ---- the bank against the app (BANK-SMS.md B-24) ---- */
 .bd-bar{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;padding:12px 14px;border-radius:20px;background:var(--x-card);border:1px solid color-mix(in srgb,var(--x-warn) 55%,var(--x-line));box-shadow:var(--x-hi),var(--x-shadow);animation:fadeIn .42s var(--ease-fade)}
+.bd-gone{border-color:color-mix(in srgb,var(--x-accent) 45%,var(--x-line))}
+.bd-gone .bd-ic{color:var(--x-accent-ink);background:color-mix(in srgb,var(--x-accent) 16%,transparent)}
+.bd-gone .bd-acts{grid-template-columns:1fr 1fr}
 .bd-top{display:flex;align-items:center;gap:12px}
 .bd-ic{flex:none;width:40px;height:40px;border-radius:13px;display:grid;place-items:center;color:var(--x-warn);background:color-mix(in srgb,var(--x-warn) 16%,transparent)}
 .bd-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -848,7 +876,8 @@ app-day-strip{display:block;animation:stripIn .44s var(--ease-out)}
 .bd-amt .u{flex:none;font:500 15px var(--ar);color:var(--x-muted)}
 .bd-ed .bd-name{width:100%;max-width:none;height:50px;font-size:16px}
 .bd-ok{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:12px 14px;border-radius:16px;background:color-mix(in srgb,var(--x-inc) 14%,transparent);color:var(--x-inc);font:600 14.5px var(--ar)}
-.bd-save{width:100%}
+.bd-save,.bd-later{width:100%}
+.bd-later{margin-top:10px;min-height:46px;font-size:15px}
 @media (prefers-reduced-motion:reduce){.bd-bar,.bd-lines li,.bd-ed{animation:none}}
 
 /* ---- D-45: every pressable answers the finger ---- */

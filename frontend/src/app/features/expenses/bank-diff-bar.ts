@@ -7,14 +7,14 @@ import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
 import { Dialogs } from '../../shared/sheet/dialogs';
 import { Toasts } from '../../shared/toast/toast';
-import { diffTitle } from './bank-diff';
+import { diffTitle, goneTexts } from './bank-diff';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 
 /**
  * The bank against the app (BANK-SMS.md B-24), above the account card and on the review page,
  * while they differ: what each holds, "سجّل الفرق" (one or more operations) and "تخطَّ" (accept it
- * for this cycle).
+ * for this cycle). And when a skipped difference seems to have left the bank: is that right (B-26)?
  */
 @Component({
   selector: 'app-bank-diff-bar',
@@ -36,6 +36,21 @@ import { ExpensesStore } from './expenses-store';
         </div>
       </section>
     }
+    @if (gone(); as g) {
+      <section class="bd-bar bd-gone" role="status" [attr.aria-label]="g.title">
+        <div class="bd-top">
+          <span class="bd-ic" aria-hidden="true"><app-icon name="check" [size]="20" [sw]="2.4" /></span>
+          <span class="bd-tx">
+            <span class="bd-title" dir="rtl">{{ g.title }}</span>
+            <span class="bd-sub" dir="rtl">{{ g.sub }}</span>
+          </span>
+        </div>
+        <div class="bd-acts">
+          <button class="g-btn primary" type="button" [disabled]="busy()" (click)="answer(false)">صح</button>
+          <button class="g-btn" type="button" dir="rtl" [disabled]="busy()" (click)="answer(true)">{{ g.no }}</button>
+        </div>
+      </section>
+    }
   `,
 })
 export class BankDiffBar {
@@ -50,7 +65,26 @@ export class BankDiffBar {
     const b = this.balance();
     return b ? diffTitle(b) : '';
   });
+  protected readonly gone = computed(() => {
+    const skipped = this.store.home()?.skippedGone;
+    return skipped ? goneTexts(skipped) : null;
+  });
   protected readonly busy = signal(false);
+
+  protected async answer(stillThere: boolean): Promise<void> {
+    const accountId = this.store.accountId();
+    if (!accountId || this.busy()) return;
+    this.busy.set(true);
+    try {
+      const { balance } = await this.api.answerSkipped(accountId, stillThere);
+      this.toasts.show(!stillThere ? 'تمام' : balance ? 'رجعنا نحسبها' : 'رجعنا نحسبها. إذا في فرق، بيطلع مع الرسالة الجاية');
+    } catch (e) {
+      this.toasts.show((e as ApiError).message);
+    } finally {
+      this.busy.set(false);
+      this.store.refresh();
+    }
+  }
 
   /** "تخطَّ": a difference not to record (an ignored request not added by hand, for one) */
   protected async skip(): Promise<void> {

@@ -283,6 +283,7 @@ PK مركّب: `(user_id, role_code)`.
 | `type` | `text` | `EXPENSE` أو `INCOME` | النوع |
 | `amount` | `numeric(12,2)` | `> 0` و`<= 999,999,999` | المبلغ (R-ENT-03) |
 | `name` | `text` | مطلوب (يقبل الفارغ للبيانات القديمة) | الوصف. **الجديد لازم غير فارغ** (يتحقق منه السيرفر، R-ENT-02) |
+| `detail` | `text` | مطلوب، افتراضياً `''` | التفصيل الاختياري تحت الوصف (من `V12`، DESIGN.md D-60). حتى 100 حرف، يتحقق منه السيرفر |
 | `entry_date` | `date` | مطلوب | التاريخ |
 | `deleted_at` | `timestamptz` | | حذف مؤقت |
 
@@ -292,7 +293,7 @@ PK مركّب: `(user_id, role_code)`.
 
 | الجدول | ما فيه | الحذف |
 |---|---|---|
-| `sms_account_links` | آخر أرقام الحساب في رسالة البنك (`suffix`، من 3 إلى 6 أرقام) ← `account_id`. `unique (user_id, suffix)`. ومن `V11`: آخر رصيد وفرق "تخطَّ" (B-24) | فعلي. يُحذف مع الحساب (`on delete cascade`) |
+| `sms_account_links` | آخر أرقام الحساب في رسالة البنك (`suffix`، من 3 إلى 6 أرقام) ← `account_id`. `unique (user_id, suffix)`. ومن `V11`: آخر رصيد وفرق "تخطَّ" (B-24)، ومن `V13`: حالة الفرق (B-26) | فعلي. يُحذف مع الحساب (`on delete cascade`) |
 | `sms_tokens` | `token_hash` (SHA-256، `unique`)، و`hint` (آخر 4 أحرف)، و`last_used_at`، و`revoked_at`. **رمز واحد فعّال** لكل مستخدم (`unique index … where revoked_at is null`). الرمز نفسه لا يُخزَّن | الإلغاء بـ `revoked_at` |
 | `merchant_keywords` | `keyword` (منظّفة: أحرف كبيرة، و40 حرفاً كحد) و`category_id` (`null` = اختر كل مرة). `unique (budget_id, keyword)` | فعلي. تُحذف مع فئتها (الاستبدال في الاستيراد يحذف الفئات) |
 | `pending_entries` | `amount numeric(12,2)`، و`merchant`، و`suggested_category_id`، و`received_at`، و`entry_date` (بتوقيت المستخدم)، و`sms_text`، و`sms_hash`. `unique (user_id, sms_hash)` | فعلي عند الاعتماد أو التجاهل، و`audit_log.before_data` **بدون `sms_text`** (B-07) |
@@ -421,6 +422,8 @@ spring:
 | `V7__add_invitation_auth_user.sql` | عمود `auth_user_id` في `invitations`: مستخدم Supabase الذي أُنشئ مع الدعوة، حتى يُحذف عند إلغاء دعوة لم تُستخدم (`API.md` 2.3). **أُضيف في مرحلة التنفيذ 3** |
 | `V8__create_push_subscriptions.sql` | اشتراكات الإشعارات ووقت التذكير اليومي. **أُضيف في مرحلة التنفيذ 7** مع عمود `last_reminder_on` (أُضيف في جلسة التخطيط 4، انظر [SCREENS.md](SCREENS.md) القسم 7) |
 | `V11__add_bank_balance.sql` | أعمدة في `sms_account_links`: `bank_balance` و`bank_balance_at` و`bank_balance_cycle_id` (آخر رصيد من رسالة ودورته، مؤقت، يُمسح عند التطابق)، و`balance_offset` و`offset_cycle_id` (فرق "تخطَّ"، للدورة المفتوحة فقط). وفي `pending_entries`: `in_bank_balance` (رسالة ملصوقة غير معروف ترتيبها = false). مطابقة رصيد البنك (BANK-SMS.md B-24). **أُضيف 2026-11-29.** |
+| `V13__add_offset_state.sql` | عمود `offset_state` في `sms_account_links`: `AUTO` أو `GONE` أو `HELD` (هل فرق "تخطَّ" بعده يُحسب، BANK-SMS.md B-26). **أُضيف 2027-01-02.** |
+| `V12__add_entry_detail.sql` | عمود `detail` في `entries`، افتراضياً `''` فلا يتأثر القديم (DESIGN.md D-60). **أُضيف 2027-01-02.** |
 | `V10__add_bank_sms_push.sql` | عمود `bank_sms_push` في `app_users` (افتراضياً `true`): إشعار الطلب الجديد بالرقم على الأيقونة (BANK-SMS.md B-22، DESIGN.md D-41). **أُضيف 2026-11-14.** |
 | `V9__create_bank_sms.sql` | رسائل البنك (SRV-011): `sms_account_links`، و`sms_tokens`، و`merchant_keywords`، و`pending_entries`. **أُضيف في مرحلة التنفيذ 11**، والتفاصيل في القسم 3.4 و[BANK-SMS.md](BANK-SMS.md) القسم 4.2. المرجع هو الملف نفسه في `db/migration/` |
 

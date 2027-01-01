@@ -151,7 +151,7 @@ export class EntriesView {
   private passes(e: Entry): boolean {
     const q = this.debounced().trim().toLowerCase();
     return (!this.cat() || e.categoryId === this.cat())
-      && (!q || e.name.toLowerCase().includes(q) || this.store.catOf(e.categoryId).name.toLowerCase().includes(q));
+      && (!q || e.name.toLowerCase().includes(q) || !!e.detail?.toLowerCase().includes(q) || this.store.catOf(e.categoryId).name.toLowerCase().includes(q));
   }
 
   protected catName(): string {

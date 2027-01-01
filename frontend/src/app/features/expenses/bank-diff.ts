@@ -1,5 +1,5 @@
 import { BankBalance, Money } from '../../core/api/models';
-import { moneyText } from '../../core/util/money';
+import { formatMoney, moneyText } from '../../core/util/money';
 
 /**
  * The difference from the bank (BANK-SMS.md B-24), as the bar and "سجّل الفرق" show it. Sums are
@@ -23,6 +23,24 @@ export function money(f: number): string {
 /** "البنك أقل بـ 12 د.إ", or "أكثر" when the bank holds more. */
 export function diffTitle(b: BankBalance): string {
   return 'البنك ' + (Number(b.diff) > 0 ? 'أقل' : 'أكثر') + ' بـ ' + moneyText(Math.abs(Number(b.diff)));
+}
+
+/**
+ * B-26: a skipped difference seems to be gone. What was skipped is negative when the bank held more
+ * (it left the bank), positive when it held less (it came back).
+ */
+export function goneTexts(skipped: Money): { title: string; sub: string; no: string } {
+  const left = Number(skipped) < 0;
+  return {
+    title: 'ما عاد نحسب الـ ' + moneyText(Math.abs(Number(skipped))) + ' اللي تخطيتها',
+    sub: left ? 'يبين إنها طلعت من البنك. صح؟' : 'يبين إنها رجعت للبنك. صح؟',
+    no: left ? 'لا، بعدها موجودة' : 'لا، ما رجعت',
+  };
+}
+
+/** Saving a part (B-25): "سجّل 15.50 الآن، والباقي 3 لاحقًا". Both in fils. */
+export function laterLabel(added: number, left: number): string {
+  return `سجّل ${formatMoney(money(added))} الآن، والباقي ${formatMoney(money(left))} لاحقًا`;
 }
 
 /** The save button: "سجّل المصروف", "سجّل المصروفين", "سجّل 3 مصاريف", "سجّل 11 مصروفًا"; or income. */

@@ -99,7 +99,7 @@ export class ExpensesStore {
     // Rows that join or leave the list on screen slide, they do not jump (D-47)
     const now = this.home();
     if (now?.account.id === home.account.id && now.selected.key === home.selected.key) {
-      const bars = (h: Home) => [h.pendingCount > 0, !!h.bankBalance].join();
+      const bars = (h: Home) => [h.pendingCount > 0, !!h.bankBalance, !!h.skippedGone].join();
       if (bars(now) !== bars(home)) this.beforeShift.forEach((run) => run());
       else this.glide(this.recent(), this.recentOf(home));
     }

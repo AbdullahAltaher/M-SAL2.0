@@ -19,13 +19,16 @@ const categories = [
 ].map(([id, code, name, emoji], i) => cat(id, code, name, emoji, i));
 const sms = (amount, merchant, city = 'Du bai') => 'Transaction of AED ' + amount + ' debited from your a/c *987 at '
   + (merchant + ' '.repeat(22)).slice(0, 22) + ' ' + city + ' AE. Avl Bal is AED 4321.00';
-const entry = (id, amount, name, categoryId, entryDate, type = 'EXPENSE') => ({
-  id, type, amount, name, categoryId, entryDate, accountId: A, createdAt: entryDate + 'T08:00:00Z', updatedAt: entryDate + 'T08:00:00Z', version: 0,
+const entry = (id, amount, name, categoryId, entryDate, type = 'EXPENSE', detail = '') => ({
+  id, type, amount, name, detail, categoryId, entryDate, accountId: A, createdAt: entryDate + 'T08:00:00Z', updatedAt: entryDate + 'T08:00:00Z', version: 0,
 });
 
 const mock = window.__mock = {
   entries: [entry('e1', '18.00', 'قهوة', 'c-coffee', TODAY), entry('e2', '64.25', 'بقالة الأسبوع', 'c-groc', '2026-11-07'),
-    entry('e3', '120.00', 'بنزين', 'c-fuel', '2026-11-05')],
+    entry('e3', '120.00', 'بنزين', 'c-fuel', '2026-11-05'),
+    // one description, told apart by its detail (D-60)
+    entry('e4', '9.00', 'فواتير Apple', 'c-food', '2026-11-04', 'EXPENSE', 'Insta Plus'), entry('e5', '7.50', 'فواتير Apple', 'c-food', '2026-11-03', 'EXPENSE', 'Snap Plus'),
+    entry('e6', '4.00', 'فواتير Apple', 'c-food', '2026-11-02')],
   pending: [
     { id: 'p1', accountId: A, amount: '12.00', merchant: 'BLUE FALCON CAFETERIA', categoryId: 'c-food', askEachTime: false,
       receivedAt: TODAY + 'T05:42:00Z', entryDate: TODAY, smsText: sms('12.00', 'BLUE FALCON CAFETERIA') },
@@ -43,6 +46,8 @@ const mock = window.__mock = {
   last: null,
   // The bank against the app (B-24): set to null for none
   bankBalance: { bank: '1747.50', app: '1759.50', diff: '12.00', cycleStart: '2026-11-01' },
+  /** '-1000.00' shows "ما عاد نحسب الـ 1,000 اللي تخطيتها" (B-26) */
+  skippedGone: null,
   // The budget's groups and items (made-up names and amounts)
   groups: [
     { id: 'g1', title: 'الالتزامات', sortOrder: 0, version: 0, items: [
@@ -98,7 +103,7 @@ const matching = (url) => {
   const p = new URL(url).searchParams;
   const q = (p.get('q') ?? '').trim();
   return mock.entries.filter((e) => (!p.get('categoryId') || e.categoryId === p.get('categoryId'))
-    && (!q || e.name.includes(q) || categories.find((c) => c.id === e.categoryId)?.name.includes(q)));
+    && (!q || e.name.includes(q) || e.detail.includes(q) || categories.find((c) => c.id === e.categoryId)?.name.includes(q)));
 };
 const days = (url) => [...new Set(matching(url).map((e) => e.entryDate))].sort().reverse().map((date) => {
   const list = newest(matching(url).filter((e) => e.entryDate === date));
@@ -144,15 +149,16 @@ const routes = [
   ['PUT', /\/categories\/order$/, (url, data) => { const ids = data.ids ?? data.categoryIds ?? data; categories.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); return [...categories]; }],
   ['GET', /\/home$/, (url) => ({ today: TODAY, account: { id: A, name: 'مصاريفي' }, activeAccounts: [{ id: A, name: 'مصاريفي' }], cycleKeys: ['cy0', 'cy1'],
     selected: url.includes('cycle=cy0') ? { key: 'cy0', cycle: cycle0, summary: summary0, noCycleTotal: null } : { key: 'cy1', cycle, summary, noCycleTotal: null }, recent: newest(mock.entries).slice(0, 5), pendingCount: mock.pending.length, pendingTotal: mock.pending.length,
-    bankBalance: mock.bankBalance })],
+    bankBalance: mock.bankBalance, skippedGone: mock.skippedGone })],
   ['GET', /\/entries\/quick$/, () => ({ shortcuts: [], categoryOrder: ['c-food', 'c-coffee', 'c-groc'] })],
-  ['GET', /\/entries\/suggestions$/, (url) => ({ suggestions: url.includes('c-food') ? ['غداء', 'عشاء', 'ريوق'] : url.includes('c-coffee') ? ['قهوة'] : [] })],
+  ['GET', /\/entries\/suggestions$/, (url) => ({ details: url.includes('c-food') ? [{ name: 'فواتير Apple', details: ['Insta Plus', 'Snap Plus'] }] : [],
+    suggestions: url.includes('c-food') ? ['غداء', 'فواتير Apple', 'عشاء', 'ريوق'] : url.includes('c-coffee') ? ['قهوة'] : [] })],
   ['GET', /\/entries\/deleted$/, () => [...(mock.trash ?? [])]],
   ['GET', /\/entries\/last-expense$/, () => undefined],
   ['GET', /\/accounts\/a1\/entries$/, (url) => ({ days: days(url) })],
   ['GET', /\/cycles$/, () => ({ cycles: [{ ...cycle, allowance: '3000.00', version: 0 }] })],
   ['GET', /\/stats$/, () => ({ total: '1240.50', dailyAverage: '155.06', count: 23, extra: '0.00',
-    categories: [{ categoryId: 'c-groc', total: '640.25', pct: 52, previous: '820.00', delta: '-179.75', kind: 'DOWN' }, { categoryId: 'c-fuel', total: '360.00', pct: 29, previous: '360.00', delta: '0.00', kind: null }, { categoryId: 'c-coffee', total: '160.25', pct: 13, previous: '95.00', delta: '65.25', kind: 'UP' },
+    categories: [{ categoryId: 'c-food', total: '20.50', pct: 2, previous: '0.00', delta: '20.50', kind: 'NEW' }, { categoryId: 'c-groc', total: '640.25', pct: 52, previous: '820.00', delta: '-179.75', kind: 'DOWN' }, { categoryId: 'c-fuel', total: '360.00', pct: 29, previous: '360.00', delta: '0.00', kind: null }, { categoryId: 'c-coffee', total: '160.25', pct: 13, previous: '95.00', delta: '65.25', kind: 'UP' },
       { categoryId: 'c-charity', total: '80.00', pct: 6, previous: '0.00', delta: '80.00', kind: 'NEW' }],
     lastDays: [{ date: TODAY, total: '18.00' }], trend: [['06', 2100], ['07', 1950], ['08', 2240], ['09', 1880], ['10', 2050], ['11', 1240.5]].map(([m, t]) => ({ cycleId: 'cy' + m, start: '2026-' + m + '-01', total: t.toFixed(2) })),
     changes: [{ categoryId: 'c-groc', current: '640.25', previous: '820.00', delta: '-179.75', kind: 'DOWN' }, { categoryId: 'c-charity', current: '80.00', previous: '0.00', delta: '80.00', kind: 'NEW' },
@@ -160,7 +166,7 @@ const routes = [
     // the same days of both cycles (D-55); __mock.stats overrides any of it, such as { comparedDays: null, running: false }
     hasPreviousCycle: true, comparedDays: 8, running: true, ...mock.stats })],
   ['POST', /^\/budgets\/b1\/entries$/, (url, data) => {
-    const e = { ...entry('e' + Date.now(), Number(data.amount).toFixed(2), data.name, data.categoryId, data.entryDate, data.type), cycleKey: 'cy1' };
+    const e = { ...entry('e' + Date.now(), Number(data.amount).toFixed(2), data.name, data.categoryId, data.entryDate, data.type, data.detail), cycleKey: 'cy1' };
     mock.entries.unshift(e);
     spend(e);
     return [e, 201];
@@ -170,10 +176,16 @@ const routes = [
     if (mock.failNext) { mock.failNext = false; return [{ code: 'SYS-E001', message: 'صار خطأ، حاول مرة ثانية.', details: [] }, 500]; }
     const p = mock.pending.find((x) => x.id === m[1]);
     mock.pending = mock.pending.filter((x) => x.id !== m[1]);
-    const e = { ...entry('e' + Date.now(), p.amount, data.name, data.categoryId, data.entryDate ?? p.entryDate), cycleKey: 'cy1' };
+    const e = { ...entry('e' + Date.now(), p.amount, data.name, data.categoryId, data.entryDate ?? p.entryDate, 'EXPENSE', data.detail), cycleKey: 'cy1' };
     mock.entries.unshift(e);
     spend(e);
     return [e, 201];
+  }],
+  ['PATCH', /^\/entries\/(\w+)$/, (url, data, m) => {
+    const e = mock.entries.find((x) => x.id === m[1]);
+    if (!e) return [{ code: 'SYS-E004', message: 'العنصر غير موجود.', details: [] }, 404];
+    Object.assign(e, data, { amount: Number(data.amount ?? e.amount).toFixed(2), version: e.version + 1 });
+    return { ...e, cycleKey: 'cy1' };
   }],
   ['DELETE', /^\/entries\/(\w+)$/, (url, data, m) => {
     const e = mock.entries.find((x) => x.id === m[1]);
@@ -186,7 +198,7 @@ const routes = [
   ['POST', /^\/entries\/(\w+)\/duplicate$/, (url, data, m) => {
     const of = mock.entries.find((x) => x.id === m[1]);
     if (!of || mock.failNext) { mock.failNext = false; return [{ code: 'SYS-E001', message: 'صار خطأ، حاول مرة ثانية.', details: [] }, 500]; }
-    const e = { ...entry('e' + Date.now(), of.amount, of.name, of.categoryId, TODAY, of.type), cycleKey: 'cy1', createdAt: new Date().toISOString() };
+    const e = { ...entry('e' + Date.now(), of.amount, of.name, of.categoryId, TODAY, of.type, of.detail), cycleKey: 'cy1', createdAt: new Date().toISOString() };
     mock.entries = [e, ...mock.entries];
     return [e, 201];
   }],
@@ -204,15 +216,24 @@ const routes = [
     const amount = Number((/AED\s*([\d,.]+)/i.exec(data.text)?.[1] ?? '1').replace(/,/g, '')).toFixed(2);
     mock.pending.unshift({ id: 'p' + Date.now(), accountId: A, amount, merchant: 'FESCO SUPERMARKET LLC', categoryId: 'c-groc',
       askEachTime: false, receivedAt: new Date().toISOString(), entryDate: TODAY, smsText: data.text });
-    return { status: 'PENDING', message: 'طلب جديد: ' + amount + ' د.إ · بقالة' };
+    return { status: 'PENDING', message: 'طلب جديد: ' + amount + ' د.إ\nمن \u2066PALM GROCERY\u2069 · بقالة' };
   }],
   ['POST', /^\/accounts\/a1\/bank-balance\/settle$/, (url, data) => {
     if (!mock.bankBalance || data.diff !== mock.bankBalance.diff) return [{ code: 'SRV-011-E005', message: 'تغيّر الفرق عن البنك. افتحه من جديد.', details: [] }, 409];
     const type = Number(data.diff) > 0 ? 'EXPENSE' : 'INCOME';
     const made = data.lines.map((l, i) => ({ ...entry('e' + Date.now() + i, l.amount, l.name, l.categoryId, l.entryDate, type), cycleKey: 'cy1' }));
     mock.entries.unshift(...made);
-    mock.bankBalance = null;
-    return [{ entries: made, balance: null }, 201];
+    // a part recorded leaves the rest as the difference (B-25)
+    const b = mock.bankBalance, sum = data.lines.reduce((s, l) => s + Number(l.amount), 0);
+    const left = (Math.sign(b.diff) * (Math.abs(b.diff) - sum)).toFixed(2);
+    mock.bankBalance = Number(left) ? { ...b, app: (Number(b.bank) + Number(left)).toFixed(2), diff: left } : null;
+    return [{ entries: made, balance: mock.bankBalance }, 201];
+  }],
+  ['POST', /^\/accounts\/a1\/bank-balance\/skipped$/, (url, data) => {
+    const gone = Number(mock.skippedGone);
+    mock.skippedGone = null;
+    if (data.stillThere) mock.bankBalance = { bank: '1759.50', app: (1759.5 - gone).toFixed(2), diff: (-gone).toFixed(2), cycleStart: '2026-11-01' };
+    return { balance: mock.bankBalance };
   }],
   ['POST', /^\/accounts\/a1\/bank-balance\/skip$/, (url, data) => {
     if (!mock.bankBalance || data.diff !== mock.bankBalance.diff) return [{ code: 'SRV-011-E005', message: 'تغيّر الفرق عن البنك. افتحه من جديد.', details: [] }, 409];

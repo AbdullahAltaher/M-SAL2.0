@@ -100,6 +100,8 @@ export interface Entry {
   type: EntryType;
   amount: Money;
   name: string;
+  /** What it was for, under the description (D-60); empty when there is none */
+  detail?: string;
   categoryId: string;
   entryDate: string;
   accountId: string;
@@ -115,9 +117,16 @@ export interface EntryInput {
   type: EntryType;
   amount: string;
   name: string;
+  detail?: string;
   categoryId: string;
   entryDate: string;
   accountId: string;
+}
+
+/** What was written before under one description (D-60), most used first */
+export interface NameDetails {
+  name: string;
+  details: string[];
 }
 
 export interface CycleSummary {
@@ -162,6 +171,8 @@ export interface Home {
   pendingTotal: number;
   /** The bank's balance against the app, when they differ (BANK-SMS.md B-24) */
   bankBalance?: BankBalance | null;
+  /** A difference accepted with "تخطَّ" that seems to have left the bank, until the user says if that is right (B-26) */
+  skippedGone?: Money | null;
 }
 
 /**
@@ -186,7 +197,7 @@ export interface SettleLine {
 
 /** R-ENT-14, R-ENT-15 */
 export interface QuickPicks {
-  shortcuts: { name: string; categoryId: string; amount: Money }[];
+  shortcuts: { name: string; detail?: string; categoryId: string; amount: Money }[];
   categoryOrder: string[];
 }
 

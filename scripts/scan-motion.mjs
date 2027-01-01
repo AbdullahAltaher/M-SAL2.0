@@ -31,7 +31,9 @@ const GROUPS = {
   entry: ['/expenses/home', [
     ['sheet opens', plus], ['amount', `all('.es-key')[1].click()`], ['save too early', `q('.g-save').click()`], ['category', `tap('أكل','.es-cats button')`],
     ['another category', `tap('قهوة','.es-cats button')`], ['first category', `tap('أكل','.es-cats button')`], ['suggestion', `q('.es-sugg button').click()`],
-    ['days open', `q('.es-datechip').click()`], ['yesterday', `tap('أمس','.es-dates button')`], ['days close', `q('.es-datechip').click()`],
+    ['detail opens', `q('.df-add').click()`], ['detail closes', `q('.df-x').click()`], ['a name with details', `tap('Apple','.es-sugg button')`],
+    ['detail opens with picks', `q('.df-add').click()`], ['a pick', `q('.df-chips button').click()`], ['closes again', `q('.df-x').click()`],
+    ['days open', `q('.sheet').scrollTop=0; await wait(250); mark(); q('.es-datechip').click()`], ['yesterday', `tap('أمس','.es-dates button')`], ['days close', `q('.es-datechip').click()`],
     ['typing starts (the keypad goes at once, under the rising keyboard)', `q('.es-name').dispatchEvent(new Event('focus'))`], ['typing ends', `q('.es-name').dispatchEvent(new Event('blur'))`],
     ['income', `tap('دخل','.seg-b')`], ['expense', `tap('مصروف','.seg-b')`], ['sheet closes', close]]],
   entries: ['/expenses/entries', [
@@ -44,13 +46,17 @@ const GROUPS = {
   pending: ['/expenses/pending', [
     ['categories open', `q('.pc-chip').click()`], ['day instead', `q('.pc-date').click()`], ['yesterday', `tap('أمس','.pc-dates button')`],
     ['categories', `q('.pc-chip').click()`], ['another category', `all('.pc-cats button')[2].click()`], ['message opens', `q('.pc-smstog').click()`],
-    ['message closes', `q('.pc-smstog').click()`], ['approve too early', `q('.pc-acts .primary').click()`],
+    ['message closes', `q('.pc-smstog').click()`], ['detail opens', `q('.df-add').click()`], ['detail closes', `q('.df-x').click()`], ['approve too early', `q('.pc-acts .primary').click()`],
     ['ignore', `all('.pc-acts .g-btn')[1].click()`], ['skip asks', `tap('تخط')`], ['the difference goes', `q('.sheet .primary').click()`]]],
   diff: ['/expenses/home', [
     ['sheet opens', `tap('سجّل الفرق')`], ['part of the amount', `type('.bd-amt input','5')`], ['category', `all('.bd-ed .g-chips button')[0].click()`],
     ['suggestion or name', `type('.bd-name','رسوم')`], ['add the first', `q('.bd-edacts .primary').click()`], ['category again', `all('.bd-ed .g-chips button')[1].click()`],
     ['name', `type('.bd-name','قهوة')`], ['add the rest', `q('.bd-edacts .primary').click()`], ['remove one', `q('.bd-lines .bs-x').click()`],
-    ['edit one', `q('.bd-line')?.click()`], ['sheet closes', close]]],
+    ['edit one', `q('.bd-line')?.click()`], ['back', `all('.bd-edacts .g-btn')[1]?.click()`], ['the rest later', `q('.bd-later').click()`]]],
+  // B-26: a skipped difference seems to have left the bank
+  gone: ['/expenses/home', [
+    ['skip asks', `tap('تخط')`], ['the question takes the place of the difference', `__mock.skippedGone='-1000.00'; q('.sheet .primary').click()`],
+    ['"still there": the difference takes its place', `all('.bd-gone button')[1].click()`]]],
   budget: ['/budget', [
     ['group folds', `all('.b-chev')[0].click()`], ['group opens', `all('.b-chev')[0].click()`], ['another group', `all('.b-chev')[1].click()`],
     ['tools open', `q('.b-tools').click()`], ['tools close', `q('.b-tools').click()`], ['item done', `q('.row .toggle').click()`],

@@ -285,7 +285,7 @@ export class DeletedSheet implements OnInit {
   protected sub(e: Entry): string {
     const multi = this.store.accounts().length > 1;
     const acc = this.store.accounts().find((a) => a.id === e.accountId)?.name ?? '';
-    return shortArabicDate(e.entryDate, true) + (multi ? ' · ' + acc : '');
+    return (e.detail ? e.detail + ' · ' : '') + shortArabicDate(e.entryDate, true) + (multi ? ' · ' + acc : '');
   }
 
   protected async restore(e: Entry): Promise<void> {

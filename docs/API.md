@@ -208,7 +208,7 @@
 | `SRV-011-E003` | 400 | "الكلمة طويلة (الحد 40 حرفًا)." |
 | `SRV-011-E004` | 400 | "اختر فئة قبل الاعتماد." |
 | `SRV-011-E005` | 409 | "تغيّر الفرق عن البنك. افتحه من جديد." (B-24: الفرق تغيّر أو انتهى منذ عُرض) |
-| `SRV-011-E006` | 400 | "مجموع العمليات لازم يساوي الفرق." |
+| `SRV-011-E006` | 400 | "مجموع العمليات أكبر من الفرق." (B-25: أقل منه مقبول) |
 | `SRV-011-E007` | 400 | "اختر يومًا من الدورة الحالية، وليس بعد اليوم." |
 
 ---
@@ -367,7 +367,7 @@
 | `DELETE` | `/entries/{entryId}/permanent` | **حذف نهائي** (من المحذوفات، أو للتراجع عن النسخ) | R-ENT-07، R-ENT-09 |
 | `GET` | `/budgets/{budgetId}/entries/deleted` | المحذوفات، الأحدث حذفاً أولاً | R-ENT-09 |
 | `DELETE` | `/budgets/{budgetId}/entries/deleted` | حذف كل المحذوفات نهائياً | R-ENT-09 |
-| `GET` | `/budgets/{budgetId}/entries/suggestions?categoryId=…` | حتى 4 اقتراحات للوصف | R-ENT-12 |
+| `GET` | `/budgets/{budgetId}/entries/suggestions?categoryId=…` | حتى 4 اقتراحات للوصف، وما كُتب من تفصيل تحت كل وصف (D-60) | R-ENT-12 |
 | `GET` | `/budgets/{budgetId}/entries/quick` | الاختصارات بضغطة وحدة (حتى 4) وترتيب الفئات بالاستخدام، لنافذة المصروف (أُضيف مع التصميم الجديد، DESIGN.md D-20) | R-ENT-14، R-ENT-15 |
 
 **`GET /accounts/{accountId}/home?cycle=latest` (الرد):**
@@ -406,12 +406,13 @@
   "type": "EXPENSE",
   "amount": "46.25",
   "name": "غدا",
+  "detail": "",
   "categoryId": "k1…",
   "entryDate": "2026-11-11",
   "accountId": "a1…"
 }
 ```
-**الرد (201):** المصروف كاملاً + `"cycleKey": "c2…"`، حتى ينتقل Angular لدورة المصروف (jumpTo).
+`detail` (D-60) اختياري، حتى 100 حرف، ويرجع في كل مصروف (`""` إذا ما في). في `PATCH`: غيابه يتركه، و`""` يمسحه. **الرد (201):** المصروف كاملاً + `"cycleKey": "c2…"`، حتى ينتقل Angular لدورة المصروف (jumpTo).
 
 **`GET /accounts/{accountId}/entries?cycle=c2…` (الرد):**
 ```json
@@ -500,7 +501,7 @@
 | `POST` | `/sms/ingest` | **من الاختصار فقط**، بالرمز الشخصي بدل JWT (9.6). الجسم `{ text }`، والرد دائماً `200`: `{ status: PENDING | DUPLICATE | IGNORED, message }` |
 | `POST` | `/sms/paste` | **من التطبيق** بـ JWT: رسالة فاتت الاختصار يلصقها المستخدم (B-23). نفس جسم ورد `/sms/ingest` ونفس القواعد (خصم، وحساب مربوط، وغير مكررة، والفئة من كلماته)، **بدون إشعار** |
 | `GET` | `/budgets/{budgetId}/pending-entries` | الطلبات، الأحدث أولاً: `{id, accountId, amount, merchant, categoryId, askEachTime, receivedAt, entryDate, smsText}` |
-| `POST` | `/pending-entries/{id}/approve` | `{ categoryId, name, remember, entryDate? }` (`entryDate` اختياري، الافتراضي يوم الوصول، B-21) ← `201` والمصروف (مثل `POST /entries`، مع `cycleKey`)، ويُحذف الطلب ونصه |
+| `POST` | `/pending-entries/{id}/approve` | `{ categoryId, name, detail?, remember, entryDate? }` (`entryDate` اختياري، الافتراضي يوم الوصول، B-21) ← `201` والمصروف (مثل `POST /entries`، مع `cycleKey`)، ويُحذف الطلب ونصه |
 | `DELETE` | `/pending-entries/{id}` | تجاهل (B-05) ← `204` |
 | `GET` | `/sms/settings` | `{ links: [{suffix, accountId, accountName, archived, budgetId, budgetName}], token: {hint, createdAt, lastUsedAt} | null, keywords: [{id, budgetId, keyword, categoryId}] }` |
 | `PUT` | `/sms/links/{suffix}` | ربط آخر أرقام الحساب `{ accountId }` (أو نقلها لحساب آخر) ← `204` |
@@ -509,10 +510,11 @@
 | `DELETE` | `/sms/token` | إلغاء الرمز ← `204` |
 | `POST` | `/budgets/{budgetId}/merchant-keywords` | `{ keyword, categoryId | null }` ← `201` والكلمة بعد التنظيف. `null` = "اختر الفئة كل مرة" (B-15). الكلمة الموجودة تُنقل للفئة الجديدة |
 | `DELETE` | `/merchant-keywords/{id}` | حذف كلمة ← `204` |
-| `POST` | `/accounts/{accountId}/bank-balance/settle` | "سجّل الفرق" (B-24): `{ diff, lines: [{amount, categoryId, name, entryDate}] }` (1 إلى 20 سطراً) ← `201` و`{ entries, balance }`. كل سطر مصروف (أو **دخل** إذا `diff` سالب) بنفس `POST /entries`، كلها في transaction واحدة. المجموع = الفرق (`E006`)، والأيام من الدورة المفتوحة حتى اليوم (`E007`)، و`diff` نفس المعروض (`E005`) |
+| `POST` | `/accounts/{accountId}/bank-balance/settle` | "سجّل الفرق" (B-24): `{ diff, lines: [{amount, categoryId, name, entryDate}] }` (1 إلى 20 سطراً) ← `201` و`{ entries, balance }`. كل سطر مصروف (أو **دخل** إذا `diff` سالب) بنفس `POST /entries`، كلها في transaction واحدة. المجموع = الفرق **أو أقل** (B-25: الباقي يرجع في `balance` ويبقى فرقاً، والأكبر `E006`)، والأيام من الدورة المفتوحة حتى اليوم (`E007`)، و`diff` نفس المعروض (`E005`) |
 | `POST` | `/accounts/{accountId}/bank-balance/skip` | "تخطَّ" (B-24): `{ diff }` ← `204`. يقبل الفرق للدورة المفتوحة، ما دام في البنك (BANK-SMS.md 4.10) |
+| `POST` | `/accounts/{accountId}/bank-balance/skipped` | جواب "هل راح المبلغ المُتخطى؟" (B-26): `{ stillThere }` ← `200` و`{ balance }` (الفرق الآن، أو `null`). `false` ينساه، و`true` يرجّعه في الحساب. ما في سؤال ← `E005` |
 
-- **`home`** (SRV-001) فيه `pendingCount`: طلبات الميزانية كلها، للشريط فوق بطاقة الحساب (B-04)، و`pendingTotal`: طلبات المستخدم في كل ميزانياته، للرقم على أيقونة التطبيق (B-22)، و`bankBalance`: `{ bank, app, diff, cycleStart }` إذا اختلف البنك عن التطبيق، وإلا `null` (B-24). `diff = app − bank`: موجب = البنك أقل.
+- **`home`** (SRV-001) فيه `skippedGone`: مبلغ مُتخطى يبين أنه طلع من البنك (مثل `"-1000.00"`، سالب = كان البنك أكثر)، أو `null` (B-26). وفيه `pendingCount`: طلبات الميزانية كلها، للشريط فوق بطاقة الحساب (B-04)، و`pendingTotal`: طلبات المستخدم في كل ميزانياته، للرقم على أيقونة التطبيق (B-22)، و`bankBalance`: `{ bank, app, diff, cycleStart }` إذا اختلف البنك عن التطبيق، وإلا `null` (B-24). `diff = app − bank`: موجب = البنك أقل.
 - **حساب أو ميزانية أو فئة أو طلب لمستخدم آخر** ← `404 SYS-E004` (القاعدة 6)، ومنها اعتماد طلبك بفئة غيرك.
 
 ---
@@ -550,6 +552,7 @@
 ```
 
 - **المعرّفات** = UUID من M-SAL2.0.
+- **التفصيل** (D-60): `detail` يُكتب في المصروف فقط إذا كان موجوداً، والاستيراد يقبل غيابه.
 - **ميزة:** الملف يُفتح أيضاً في **تطبيق M-SAL القديم**، فهو خطة رجوع لو احتجتها.
 - **مطابقة المعرّفات عند الاستيراد:** لكل سجل في الملف، إذا `id` يطابق `id` سجل موجود لنفس المستخدم ← نفس السجل. وإلا إذا يطابق `legacy_id` ← نفس السجل. وإلا ← سجل جديد، ويُحفظ `id` الملف في `legacy_id`.
 
@@ -598,8 +601,8 @@
 | `POST /budget-groups/{id}/items`، و`PATCH /budget-items/{id}` | البند فقط (Angular يحسب المجاميع أثناء الكتابة، و`GET /budgets/{id}` هو المرجع) |
 | كل `DELETE` | `204` بدون جسم، عدا `DELETE /budgets/{id}/entries/deleted` الذي يرجع `{ "purged": 3 }` |
 | `GET .../entries/last-expense` | `204` إذا لا يوجد مصروف بعد |
-| `GET .../entries/suggestions` | `{ "suggestions": [ ... ] }` |
-| `GET .../entries/quick` | `{ "shortcuts": [ { "name": "قهوة", "categoryId": "…", "amount": "18.00" } ], "categoryOrder": [ "…" ] }`، والمبلغ نص. الفئات المخفية لا تظهر في أي منهما |
+| `GET .../entries/suggestions` | `{ "suggestions": [ ... ], "details": [ { "name": "فواتير Apple", "details": [ "Insta Plus" ] } ] }` |
+| `GET .../entries/quick` | `{ "shortcuts": [ { "name": "قهوة", "detail": "", "categoryId": "…", "amount": "18.00" } ], "categoryOrder": [ "…" ] }`، والمبلغ نص. الفئات المخفية لا تظهر في أي منهما |
 | `POST .../entries`، و`PATCH /entries/{id}`، و`restore`، و`duplicate` | المصروف مع `cycleKey` (الدورة التي وقع فيها، أو `none`) |
 | `PUT .../categories/order` | الفئات بالترتيب الجديد |
 | `GET /admin/audit-log` | `{ items, page, size, total }`، و`size` حتى 100. **بدون `before_data` و`after_data`** |
@@ -639,7 +642,7 @@
 - **`POST /sms/ingest`** له **سلسلة أمان منفصلة** (`SmsSecurityConfig`، قبل سلسلة JWT): بدون `oauth2ResourceServer` وبدون CORS. الترويسة `Authorization: Bearer msal_<32 حرفاً>`، والسيرفر يحسب SHA-256 للرمز ويبحث عنه في `sms_tokens` (غير ملغى) ويحدّث `last_used_at`. الرمز الخاطئ أو الملغى، أو JWT التطبيق نفسه ← `401 SYS-E001`. بعدها نفس فحص كل طلب (المستخدم موقوف `SYS-E009`، والخدمة متوقفة `SYS-E003`، والصلاحية)، و`@StrictRateLimit` (10 في الدقيقة).
 - **الحدود:** الجسم 2KB (`RequestSizeFilter` ← `SYS-E006`)، و`text` حتى 1500 حرف.
 - **رصيد البنك (B-24):** `Avl Bal is AED …` يُحفظ على الربط (`sms_account_links.bank_balance`، مع الدورة المفتوحة `bank_balance_cycle_id`) مع كل طلب جديد من الاختصار، وبدونه ينزل المحفوظ بمبلغ الخصم. **من اللصق** فقط إذا `رصيدها + مبلغها = المحفوظ`، وإلا الطلب `in_bank_balance = false` ولا مقارنة حتى يُراجَع. إذا اختلف عن التطبيق يُضاف سطر ثانٍ للرسالة: `البنك أقل من التطبيق بـ 3.00 د.إ` (أو `أكثر`). يُمسح عند التطابق إذا ما بقي طلب للحساب (`BankBalances.refresh` بعد الرسالة والاعتماد والتجاهل و`settle` و`skip`). الحساب في `BalanceCheck`.
-- **الرسائل** (يعرضها الاختصار كإشعار): `طلب جديد: 12.00 د.إ · أكل ومطاعم` أو `… · اختر الفئة`، و`وصلت من قبل` (نفس النص، مقارنة بـ SHA-256 بعد حذف المسافات حوله)، و`ليست رسالة خصم`، و`حساب غير مربوط`، و`الحساب المربوط مؤرشف`.
+- **الرسائل** (يعرضها الاختصار كإشعار): `طلب جديد: 12.00 د.إ` ثم سطر `من BLUE FALCON CAFE · أكل ومطاعم` أو `… · اختر الفئة` (B-27)، و`وصلت من قبل` (نفس النص، مقارنة بـ SHA-256 بعد حذف المسافات حوله)، و`ليست رسالة خصم`، و`حساب غير مربوط`، و`الحساب المربوط مؤرشف`.
 - **`entryDate`** = يوم وصول الرسالة **بتوقيت المستخدم** (القاعدة 14)، و`receivedAt` وقت وصولها.
 - **الاقتراح في `GET /pending-entries`** يُحسب من جديد بالكلمات الحالية، فالجهة التي "تذكّرتها" في طلب تُقترح فوراً في طلباتها الأخرى. وإذا لم تطابق أي كلمة، يبقى اقتراح وقت الوصول إن كانت فئته ظاهرة.
 - **`remember: true`** يضيف **اسم الجهة المنظّف كاملاً** كلمةً للفئة (أو ينقله إليها).

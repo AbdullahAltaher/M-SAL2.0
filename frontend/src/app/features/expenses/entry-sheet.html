@@ -15,10 +15,10 @@
     </div>
     <div class="g-chips" role="group" aria-label="اختصارات تُحفظ بضغطة">
       @for (s of shortcuts(); track $index) {
-        <button class="g-fchip es-short" type="button" [disabled]="busy()" [attr.aria-label]="'احفظ ' + s.name + ' ' + plain(s.amount)"
+        <button class="g-fchip es-short" type="button" [disabled]="busy()" [attr.aria-label]="'احفظ ' + s.name + ' ' + (s.detail ? s.detail + ' ' : '') + plain(s.amount)"
                 (click)="saveShortcut(s)">
           <span class="e" aria-hidden="true">{{ store.catOf(s.categoryId).emoji }}</span>
-          <span dir="auto">{{ s.name }}</span><span class="es-dot" aria-hidden="true">·</span><bdi dir="ltr">{{ plain(s.amount) }}</bdi>
+          <span dir="auto">{{ s.name }}</span>@if (s.detail) {<small class="es-det" dir="auto">{{ s.detail }}</small>}<span class="es-dot" aria-hidden="true">·</span><bdi dir="ltr">{{ plain(s.amount) }}</bdi>
         </button>
       }
     </div>
@@ -60,6 +60,7 @@
            placeholder="+ اكتب وصف" aria-label="وصف المصروف" [class.bad]="bad()" [class.shake]="bad()"
            [value]="name()" (input)="onName(nameField.value)" (focus)="typing.set(true)" (blur)="doneTyping()"
            (keydown.enter)="$event.preventDefault(); commit()">
+    <app-detail-field [(value)]="detail" [options]="detailOptions()" (typing)="$event ? typing.set(true) : doneTyping()" (entered)="commit()" />
   </div>
 </div>
 

@@ -52,7 +52,7 @@ const BACK_MS = 580;
       <span class="x-tile" aria-hidden="true" [style.--c]="color()">{{ cat().emoji }}</span>
       <span class="x-main">
         <span class="x-name" dir="auto">{{ name() }}</span>
-        <span class="x-sub" dir="rtl">{{ sub() }}</span>
+        <span class="x-sub" dir="rtl">@if (entry().detail) {<bdi class="x-det">{{ entry().detail }}</bdi> · }{{ sub() }}</span>
       </span>
       <span class="x-amt" [class.inc]="income()">@if (income()) {+}<app-money [value]="entry().amount" /></span>
     </button>
@@ -77,7 +77,7 @@ export class EntryRow {
   protected readonly cat = computed(() => this.store.catOf(this.entry().categoryId));
   protected readonly name = computed(() => this.entry().name || this.cat().name);
   protected readonly income = computed(() => this.entry().type === 'INCOME');
-  /** Under the description: the category, and the day when the list is not by day */
+  /** Under the description, after its detail if it has one (D-60): the category, and the day when the list is not by day */
   protected readonly sub = computed(() => {
     const parts = [this.income() ? 'دخل' : this.cat().name];
     if (this.showDate()) parts.push(dayLabel(this.entry().entryDate, this.today()));

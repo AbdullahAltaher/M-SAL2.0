@@ -116,7 +116,7 @@ import { NewSmsToken } from './new-token';
 
         <li class="step">
           <span class="txt"><span class="n">5</span>أضف <span class="en">Get Dictionary Value</span> للمفتاح <code>message</code> من النتيجة، ثم
-            <span class="en">Show Notification</span> بهذه القيمة. يصلك إشعار مثل «طلب جديد: 12.00 د.إ · أكل ومطاعم».</span>
+            <span class="en">Show Notification</span> بهذه القيمة. يصلك إشعار مثل «طلب جديد: 12.00 د.إ من <bdi>BLUE FALCON CAFE</bdi> · أكل ومطاعم».</span>
           <div class="act" aria-hidden="true">
             <span class="hd"><span class="ico" style="background:#FF9500"><app-icon name="bell" [size]="14" /></span>Show notification</span>
             <span class="row"><span class="tok hot">message</span></span>

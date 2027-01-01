@@ -1,4 +1,4 @@
-import { diffTitle, fils, leftOf, money, settleLabel } from './bank-diff';
+import { diffTitle, fils, laterLabel, leftOf, money, settleLabel } from './bank-diff';
 
 describe('bank difference (B-24)', () => {
   it('counts what is left exactly, as the owner showed: 12, then 9, then 5, then 0', () => {
@@ -21,6 +21,12 @@ describe('bank difference (B-24)', () => {
   it('says which side holds less', () => {
     expect(diffTitle({ bank: '528.00', app: '540.00', diff: '12.00', cycleStart: '2026-11-01' })).toBe('البنك أقل بـ 12 د.إ');
     expect(diffTitle({ bank: '530.00', app: '527.50', diff: '-2.50', cycleStart: '2026-11-01' })).toBe('البنك أكثر بـ 2.50 د.إ');
+  });
+
+  it('says what is saved now and what waits (B-25)', () => {
+    const left = leftOf('18.50', [{ amount: '15.50' }]);
+    expect(left).toBe(300);
+    expect(laterLabel(fils('18.50') - left, left)).toBe('سجّل 15.50 الآن، والباقي 3 لاحقًا');
   });
 
   it('names the save button by count', () => {

@@ -3,7 +3,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { Api } from '../../core/api/api';
 import { ApiError } from '../../core/api/api-error';
-import { Category, Entry, PendingEntry } from '../../core/api/models';
+import { Category, Entry, NameDetails, PendingEntry } from '../../core/api/models';
 import { dropKeyboard } from '../../core/pwa/keyboard';
 import { SessionStore } from '../../core/session/session-store';
 import { sliceVar } from '../../core/util/chart';
@@ -16,6 +16,7 @@ import { Toasts } from '../../shared/toast/toast';
 import { Gratitude } from '../gratitude/gratitude';
 import { BankDiffBar } from './bank-diff-bar';
 import { flyCoin, untilCoinLands } from './coin-flight';
+import { DetailField, detailsOf } from './detail-field';
 import { EntrySheets } from './entry-sheets';
 import { ExpensesStore } from './expenses-store';
 import { cleanMerchant } from './pending-label';
@@ -56,7 +57,7 @@ export interface CardDone {
  */
 @Component({
   selector: 'app-pending-card',
-  imports: [Icon, MoneyView],
+  imports: [Icon, MoneyView, DetailField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'pc', '[class.leaving]': 'leaving()', '[class.approved]': 'approved()', '[class.gone]': 'gone()', role: 'listitem' },
   template: `
@@ -128,6 +129,8 @@ export interface CardDone {
       </div>
     }
 
+    <app-detail-field [smooth]="false" [(value)]="detail" [(open)]="detailing" [options]="detailOptions()" (entered)="$event.blur()" />
+
     <button class="pc-smstog" type="button" [attr.aria-expanded]="showText()" (click)="showText.set(!showText())">
       <app-icon name="message" [size]="16" /><span dir="rtl">نص الرسالة</span><app-icon name="chevD" [size]="14" [sw]="2.4" />
     </button>
@@ -163,6 +166,12 @@ export class PendingCard {
   /** The suggestion until the user picks another (B-18) */
   protected readonly categoryId = linkedSignal(() => this.entry().categoryId);
   protected readonly name = signal('');
+  /** Optional: what it was for, when several come from one place (D-60) */
+  protected readonly detail = signal('');
+  protected readonly detailing = signal(false);
+  private readonly details = signal<NameDetails[]>([]);
+  protected readonly detailOptions = computed(() => detailsOf(this.details(), this.name()),
+    { equal: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) });
   protected readonly remember = signal(false);
   protected readonly picking = signal(false);
   /** The day the entry counts on: the day it arrived, unless picked (B-21) */
@@ -214,6 +223,8 @@ export class PendingCard {
       this.showText();
       this.canRemember();
       this.suggestions();
+      this.detailing();
+      if (this.detailing()) this.detailOptions();
       this.hint();
       const list = this.host.nativeElement.parentElement;
       if (list) untracked(() => slideCards(list, this.injector));
@@ -224,11 +235,13 @@ export class PendingCard {
       const budgetId = this.store.budgetId();
       if (!categoryId || !budgetId) {
         this.suggestions.set([]);
+        this.details.set([]);
         return;
       }
       void this.api.suggestions(budgetId, categoryId).then((r) => {
         if (categoryId !== this.categoryId()) return;
         this.suggestions.set(r.suggestions);
+        this.details.set(r.details ?? []);
         if (r.suggestions.length === 1 && !this.name().trim()) this.name.set(r.suggestions[0]);
       }, () => this.suggestions.set([]));
     });
@@ -283,7 +296,7 @@ export class PendingCard {
     this.busy.set(true);
     this.hint.set('');
     const remember = this.canRemember() && this.remember();
-    const request = this.api.approvePending(this.entry().id, { categoryId, name: this.name().trim(), remember, entryDate: this.date() });
+    const request = this.api.approvePending(this.entry().id, { categoryId, name: this.name().trim(), detail: this.detail().trim(), remember, entryDate: this.date() });
     this.leave({ id: this.entry().id, kind: 'approve', request, remembered: remember ? categoryId : undefined }, button);
   }
 
@@ -404,7 +417,7 @@ export class PendingView {
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.left = true));
     // the bank's bar comes or goes above the requests (D-57)
-    smoothRoom(() => this.store.home()?.bankBalance?.diff, 'app-bank-diff-bar');
+    smoothRoom(() => [this.store.home()?.bankBalance?.diff, this.store.home()?.skippedGone].join(), 'app-bank-diff-bar');
     effect(() => {
       const budgetId = this.store.budgetId();
       // a pasted message (B-23) joins the list

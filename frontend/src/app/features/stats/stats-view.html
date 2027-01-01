@@ -152,12 +152,25 @@
             @if (openCat() === c.categoryId) {
               @if (catDays()[c.categoryId]; as days) {
                 <div class="x-grow" animate.leave="x-shrink"><div><div class="g-use-days">
+                  @for (g of openDetails(); track g.name) {
+                    <section class="g-use-day g-use-det" [attr.aria-label]="'تفاصيل ' + g.name">
+                      <div class="g-use-dt"><span class="en" dir="auto">{{ g.name }}</span><app-money [value]="g.total" /></div>
+                      <ul class="g-use-rows">
+                        @for (p of g.parts; track p.name) {
+                          <li><span class="en" dir="auto">{{ p.name }}</span><app-money [value]="p.total" /></li>
+                        }
+                        @if (g.rest) {
+                          <li class="rest"><span class="en" dir="rtl">بدون تفصيل</span><app-money [value]="g.rest" /></li>
+                        }
+                      </ul>
+                    </section>
+                  }
                   @for (d of days; track d.date) {
                     <section class="g-use-day" [attr.aria-label]="label(d.date)">
                       <div class="g-use-dh"><span dir="rtl">{{ label(d.date) }}</span><app-money [value]="d.spent" /></div>
                       <ul class="g-use-rows">
                         @for (e of d.entries; track e.id) {
-                          <li><span class="en" dir="auto">{{ e.name }}</span><app-money [value]="e.amount" /></li>
+                          <li><span class="en" dir="rtl"><bdi>{{ e.name }}</bdi>@if (e.detail) {<small> · <bdi>{{ e.detail }}</bdi></small>}</span><app-money [value]="e.amount" /></li>
                         }
                       </ul>
                     </section>

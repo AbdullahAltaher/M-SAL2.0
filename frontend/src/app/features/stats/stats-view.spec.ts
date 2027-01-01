@@ -1,12 +1,27 @@
 import { Day, Entry } from '../../core/api/models';
 import { smoothPath } from '../../core/util/chart';
-import { categoryDays, firstDays, splitLast, wasAt } from './stats-view';
+import { categoryDays, detailGroups, firstDays, splitLast, wasAt } from './stats-view';
 
 const entry = (id: string, type: Entry['type'], amount: string, entryDate: string): Entry => ({
   id, type, amount, name: id, categoryId: 'food', entryDate, accountId: 'a1',
   createdAt: '', updatedAt: '', version: 0,
 });
 const day = (date: string, spent: string, entries: Entry[]): Day => ({ date, spent, extra: '0.00', entries });
+
+describe('What a description was for (D-60)', () => {
+  const bill = (id: string, name: string, amount: string, detail?: string): Entry => ({ ...entry(id, 'EXPENSE', amount, '2026-11-06'), name, detail });
+
+  it('adds up each detail, then what had none, and leaves out names without details', () => {
+    const groups = detailGroups([
+      day('2026-11-06', '0', [bill('a', 'فواتير Apple', '9.10', 'Insta Plus'), bill('b', 'كهرباء', '120.00'), bill('c', 'فواتير Apple', '4.00', '')]),
+      day('2026-10-06', '0', [bill('d', 'فواتير apple', '9.20', 'insta plus'), bill('e', 'فواتير Apple', '7.50', 'Snap Plus')]),
+    ]);
+    expect(groups).toEqual([{
+      name: 'فواتير Apple', total: '29.80', rest: '4.00',
+      parts: [{ name: 'Insta Plus', total: '18.30' }, { name: 'Snap Plus', total: '7.50' }],
+    }]);
+  });
+});
 
 describe("A category's expenses in the stats (D-39)", () => {
   it('lists the days newest first', () => {

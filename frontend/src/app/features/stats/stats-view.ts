@@ -6,6 +6,7 @@ import { Day, Stats } from '../../core/api/models';
 import { chartNum, chartX, smoothPath, sliceVar } from '../../core/util/chart';
 import { dayHeading, parseDate } from '../../core/util/dates';
 import { AED, formatMoney } from '../../core/util/money';
+import { searchKey } from '../../core/util/text';
 import { CountTo } from '../../shared/components/count-to';
 import { Icon } from '../../shared/components/icon';
 import { MoneyView } from '../../shared/components/money';
@@ -26,6 +27,37 @@ export function categoryDays(days: Day[]): Day[] {
     .map((d) => ({ ...d, entries: d.entries.filter((e) => e.type === 'EXPENSE') }))
     .filter((d) => d.entries.length > 0)
     .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+/** One description's total, and what it was for (D-60) */
+export interface DetailGroup { name: string; total: string; parts: { name: string; total: string }[]; rest: string | null }
+
+/**
+ * D-60: the descriptions of a category that have details, biggest first, each with the total of
+ * every detail, and what had none in `rest`. Spellings count as one, as in the suggestions.
+ */
+export function detailGroups(days: Day[]): DetailGroup[] {
+  const groups = new Map<string, { name: string; total: number; parts: Map<string, { name: string; total: number }>; rest: number }>();
+  for (const e of days.flatMap((d) => d.entries)) {
+    const fils = Math.round(Number(e.amount) * 100);
+    const key = searchKey(e.name);
+    const g = groups.get(key) ?? { name: e.name, total: 0, parts: new Map(), rest: 0 };
+    groups.set(key, g);
+    g.total += fils;
+    const detail = e.detail?.trim();
+    if (!detail) {
+      g.rest += fils;
+      continue;
+    }
+    const part = g.parts.get(searchKey(detail)) ?? { name: detail, total: 0 };
+    part.total += fils;
+    g.parts.set(searchKey(detail), part);
+  }
+  const money = (fils: number) => (fils / 100).toFixed(2);
+  return [...groups.values()].filter((g) => g.parts.size).sort((a, b) => b.total - a.total).map((g) => ({
+    name: g.name, total: money(g.total), rest: g.rest ? money(g.rest) : null,
+    parts: [...g.parts.values()].sort((a, b) => b.total - a.total).map((p) => ({ name: p.name, total: money(p.total) })),
+  }));
 }
 
 /** "أول 25 يوم": the days compared of each cycle (D-55) */
@@ -145,6 +177,7 @@ export class StatsView {
   /** D-39: the category opened in "usage by category" (one at a time), and the days loaded per category */
   protected readonly openCat = signal<string | null>(null);
   protected readonly catDays = signal<Record<string, Day[]>>({});
+  protected readonly openDetails = computed(() => detailGroups(this.catDays()[this.openCat() ?? ''] ?? []));
   /** The account and cycle the loaded days belong to */
   private scope = '';
 
